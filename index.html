@@ -149,6 +149,8 @@
         <button id="photo-btn" onclick="togglePhotos()" class="hidden w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="지도 사진 켜기/끄기" aria-label="지도 사진">
             <svg class="w-3.5 h-3.5 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8a2 2 0 012-2h2l1.5-2h7L17 6h2a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8z"></path><circle cx="12" cy="13" r="3.5" stroke-width="2"></circle></svg>
         </button>
+
+        <button id="plan-overlay-btn" onclick="togglePlanOverlay()" class="hidden w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition text-[13px] leading-none" title="어디갈까 코스 표시 켜기/끄기" aria-label="어디갈까 코스 표시">🏔</button>
     </div>
 
     <!-- 큰 사진 보기 -->
@@ -409,7 +411,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.4.1';
+        const APP_VERSION = 'v0.4.2';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2086,6 +2088,7 @@
             });
         }
         function updatePlanBanner() {
+            renderPlanOverlay();
             const el = document.getElementById('plan-banner');
             if (!el) return;
             const p = currentRouteData && !isShowAllMode ? currentRouteData._plan : null;
@@ -2193,6 +2196,7 @@
                     if (f.gpx) { const p = (plansCache || []).find(x => x.id === id); if (p && p.gpxName) { await renderPlanList(); return openPlanOnMap(p); } }
                 }
                 renderPlanList(true);
+                if (isShowAllMode) renderPlanOverlay();
             } catch (e) {
                 err.textContent = '저장하지 못했습니다: ' + e.message;
                 btn.disabled = false; btn.textContent = '저장';
@@ -2205,6 +2209,53 @@
             if (currentRouteData && currentRouteData._plan && currentRouteData._plan.id === id) currentRouteData._plan = Object.assign({}, p, { deleted: true });
             showToast('삭제했습니다');
             renderPlanList(true);
+            if (isShowAllMode) renderPlanOverlay();
+        }
+
+        // ---- 전체 경로 보기에서 '가고 싶음' 코스를 다른 색으로 겹쳐 보기 ----
+        const PLAN_OVERLAY_KEY = 'gpx_show_plans';
+        const PLAN_LINE_STYLE = { color: '#10b981', weight: 3, opacity: 0.95, dashArray: '7 6' };
+        const planOverlayGroup = L.layerGroup().addTo(map);
+        let planOverlaySeq = 0;
+        function planOverlayOn() { try { return localStorage.getItem(PLAN_OVERLAY_KEY) !== '0'; } catch (e) { return true; } }
+        async function renderPlanOverlay() {
+            const seq = ++planOverlaySeq;
+            planOverlayGroup.clearLayers();
+            const btn = document.getElementById('plan-overlay-btn');
+            if (btn) {
+                btn.classList.toggle('hidden', !isShowAllMode);
+                btn.classList.toggle('opacity-50', !planOverlayOn());
+                btn.classList.toggle('ring-2', planOverlayOn()); btn.classList.toggle('ring-emerald-400', planOverlayOn());
+            }
+            if (!isShowAllMode || !planOverlayOn()) return;
+            let plans, rows;
+            try {
+                plans = await getPlans();
+                const res = await sbFetch('gpx_plans?select=id,overview&status=eq.want&gpx_name=not.is.null');
+                rows = await res.json();
+            } catch (e) { return; }
+            if (seq !== planOverlaySeq || !isShowAllMode) return;
+            rows.forEach(row => {
+                const p = plans.find(x => x.id === Number(row.id));
+                const ll = (row.overview || []).map(q => [q[0], q[1]]);
+                if (!p || ll.length < 2) return;
+                const line = L.polyline(ll, { ...PLAN_LINE_STYLE, renderer: allRoutesRenderer, bubblingMouseEvents: false });
+                line.on('click', e => {
+                    const dd = planDday(p.date);
+                    L.popup({ className: 'route-popup', autoPan: true })
+                        .setLatLng(e.latlng)
+                        .setContent(`<div class="text-xs leading-snug"><div class="font-bold text-emerald-300">📅 ${planEsc(planTitle(p))}</div>
+                            <div class="text-gray-300">${p.date ? planDateText(p.date) + (dd ? ' · ' + dd : '') : '날짜 미정'} · ${(p.totalDist / 1000).toFixed(1)}km · ↑${Math.round(p.totalAscent)}m</div>
+                            <button onclick="openPlanOnMap(plansCache.find(x => x.id === ${p.id}))" class="mt-1.5 w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded px-2 py-1 font-bold">지도에서 열기</button></div>`)
+                        .openOn(map);
+                });
+                planOverlayGroup.addLayer(line);
+            });
+        }
+        function togglePlanOverlay() {
+            try { localStorage.setItem(PLAN_OVERLAY_KEY, planOverlayOn() ? '0' : '1'); } catch (e) {}
+            renderPlanOverlay();
+            showToast(planOverlayOn() ? '어디갈까 코스를 초록 점선으로 표시합니다' : '어디갈까 코스를 숨겼습니다');
         }
         // 상세 통계 위쪽에 붙는 계획 정보
         function planDetailHtml(p) {
