@@ -96,7 +96,7 @@
 <body class="flex flex-col h-[100dvh] text-gray-100 relative">
 
     <!-- 지도 영역 -->
-    <div id="map" class="flex-1 w-full relative z-0"><div id="app-version" class="absolute left-1.5 bottom-1 z-[800] text-[10px] text-white/70 pointer-events-none select-none" style="text-shadow:0 0 3px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9)"></div></div>
+    <div id="map" class="flex-1 w-full relative z-0"><div id="plan-banner" onclick="openDetailModal()" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[800] max-w-[62%] truncate bg-emerald-800/85 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg cursor-pointer" title="계획 정보 보기"></div><div id="app-version" class="absolute left-1.5 bottom-1 z-[800] text-[10px] text-white/70 pointer-events-none select-none" style="text-shadow:0 0 3px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9)"></div></div>
 
     <!-- 그래프 영역 -->
     <div id="graph-container" class="w-full h-[25%] hidden flex-col bg-gray-800 border-t border-gray-700 z-10 shrink-0">
@@ -206,12 +206,24 @@
             </div>
 
             <div class="flex px-5 py-2.5 bg-gray-800 border-b border-gray-800 space-x-2 text-xs">
+                <button onclick="openPlansModal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold transition">🏔 어디갈까</button>
                 <button onclick="backupLibraryData()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-medium transition">데이터 백업</button>
                 <button onclick="document.getElementById('restore-file-input').click()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg font-medium transition">데이터 복원</button>
                 <button onclick="if (confirm('로그아웃할까요?')) logout()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg font-medium transition">로그아웃</button>
                 <input type="file" id="restore-file-input" accept=".json" class="hidden" onchange="restoreLibraryData(event)">
             </div>
             <div id="library-list-content" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
+        </div>
+    </div>
+
+    <!-- 모달: 어디갈까 (가고 싶은 산) -->
+    <div id="plans-modal" class="fixed inset-0 bg-black/80 z-[2100] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col max-h-[88vh]">
+            <div class="flex justify-between items-center px-5 py-4 border-b border-gray-800 shrink-0">
+                <h3 id="plans-title" class="font-bold text-lg text-white">🏔 어디갈까</h3>
+                <button onclick="closePlansModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+            </div>
+            <div id="plans-body" class="p-4 overflow-y-auto flex-1 min-h-0 text-sm"></div>
         </div>
     </div>
 
@@ -397,7 +409,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.3.10';
+        const APP_VERSION = 'v0.4.0';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -1037,7 +1049,9 @@
             try {
                 const list = await getAllRoutesFromDB(true);
                 const waypoints = await getAllWaypointsFromDB();
-                if (list.length === 0 && waypoints.length === 0) {
+                let planList = [];
+                try { planList = await getPlans(true); } catch (e) { planList = []; }
+                if (list.length === 0 && waypoints.length === 0 && planList.length === 0) {
                     showToast("백업할 데이터가 없습니다.");
                     return;
                 }
@@ -1047,7 +1061,13 @@
                     const full = await getRouteFromDB(list[i].id);
                     if (full) { delete full.overview; routes.push(full); }
                 }
-                const backupData = { routes, waypoints };
+                const plans = [];
+                for (const p of planList) {
+                    const full = Object.assign({}, p);
+                    if (p.gpxName) { try { full.points = await getPlanPoints(p.id); } catch (e) { full.points = null; } }
+                    plans.push(full);
+                }
+                const backupData = { routes, waypoints, plans };
                 const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData));
                 const downloadAnchor = document.createElement('a');
                 downloadAnchor.setAttribute("href", dataStr);
@@ -1071,12 +1091,14 @@
                     const parsed = JSON.parse(e.target.result);
                     let importedRoutes = [];
                     let importedWaypoints = [];
+                    let importedPlans = [];
 
                     if (Array.isArray(parsed)) {
                         importedRoutes = parsed;
                     } else {
                         importedRoutes = parsed.routes || [];
                         importedWaypoints = parsed.waypoints || [];
+                        importedPlans = parsed.plans || [];
                     }
 
                     let n = 0;
@@ -1090,8 +1112,13 @@
                         wp.id = null;
                         await saveWaypointToDB(wp);
                     }
+                    for (const p of importedPlans) {
+                        const pts = p.points;
+                        const rec = Object.assign({}, p, { id: null, createdAt: p.createdAt || Date.now() });
+                        await savePlan(rec, pts && pts.length ? { name: p.gpxName || 'course.gpx', points: pts, totalDist: p.totalDist, totalAscent: p.totalAscent, totalDescent: p.totalDescent } : undefined);
+                    }
 
-                    showToast(`데이터 복원 완료! (경로 ${importedRoutes.length}개, 웨이포인트 ${importedWaypoints.length}개)`);
+                    showToast(`데이터 복원 완료! (경로 ${importedRoutes.length}개, 웨이포인트 ${importedWaypoints.length}개, 어디갈까 ${importedPlans.length}개)`);
                     loadAndRenderAllWaypoints();
                     openLibraryModal(); 
                 } catch (err) {
@@ -1190,7 +1217,9 @@
         }
 
         function parseGPX(xmlDoc, fileName) {
-            const trkpts = xmlDoc.getElementsByTagName("trkpt");
+            // 기록은 trkpt, 다른 사람이 그린 코스 파일은 rtept(경로점)만 있는 경우가 있다
+            let trkpts = xmlDoc.getElementsByTagName("trkpt");
+            if (trkpts.length === 0) trkpts = xmlDoc.getElementsByTagName("rtept");
             let points = [];
             let totalDist = 0, prevPt = null;
 
@@ -1921,6 +1950,277 @@
         }
         // ===== PHOTOS END =====
 
+        // ===== PLANS BEGIN (어디갈까: 앞으로 가고 싶은 산. gpx_plans 테이블, 기록 목록과는 따로 저장) =====
+        const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,created_at,updated_at';
+        const PLAN_KMH = 4.5, PLAN_UP_MPH = 600; // 예상 이동 시간: 거리 4.5km/h + 오르막 600m/h (휴식 제외)
+        let plansCache = null;
+        let planForm = null; // 편집 중: { rec, gpx: 새로 고른 GPX(parseGPX 결과) | null, removeGpx: bool }
+        function rowToPlan(r) {
+            return {
+                id: Number(r.id), mountain: r.mountain || '', course: r.course || '',
+                status: r.status === 'done' ? 'done' : 'want', date: r.plan_date || '',
+                prep: r.prep || '', note: r.note || '', gpxName: r.gpx_name || '',
+                totalDist: Number(r.total_dist) || 0, totalAscent: Number(r.total_ascent) || 0, totalDescent: Number(r.total_descent) || 0,
+                createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0
+            };
+        }
+        async function getPlans(force) {
+            if (plansCache && !force) return plansCache;
+            const res = await sbFetch(`gpx_plans?select=${PLAN_COLS}&order=id.desc&limit=2000`);
+            plansCache = (await res.json()).map(rowToPlan);
+            return plansCache;
+        }
+        async function getPlanPoints(id) {
+            const res = await sbFetch(`gpx_plans?id=eq.${id}&select=points`);
+            const rows = await res.json();
+            if (!rows.length || !rows[0].points) return null;
+            return JSON.parse(await decodePoints(rows[0].points));
+        }
+        // gpx: undefined = GPX 그대로 두기, null = GPX 빼기, 점 배열이 든 객체 = 새 GPX
+        async function savePlan(rec, gpx) {
+            const ses = await getFreshSession();
+            const now = Date.now();
+            const id = rec.id || (now + Math.floor(Math.random() * 1000));
+            const row = {
+                user_id: ses.user_id, id,
+                mountain: rec.mountain, course: rec.course || null, status: rec.status === 'done' ? 'done' : 'want',
+                plan_date: rec.date || null, prep: rec.prep || null, note: rec.note || null,
+                created_at: rec.createdAt || now, updated_at: now
+            };
+            if (gpx === null) Object.assign(row, { gpx_name: null, points: null, overview: null, total_dist: 0, total_ascent: 0, total_descent: 0 });
+            else if (gpx) Object.assign(row, {
+                gpx_name: gpx.name, points: await encodePoints(JSON.stringify(gpx.points)), overview: makeOverview(gpx.points),
+                total_dist: gpx.totalDist || 0, total_ascent: gpx.totalAscent || 0, total_descent: gpx.totalDescent || 0
+            });
+            await sbFetch('gpx_plans?on_conflict=user_id,id', {
+                method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row)
+            });
+            plansCache = null;
+            return id;
+        }
+        async function deletePlanFromDB(id) {
+            await sbFetch(`gpx_plans?id=eq.${id}`, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+            plansCache = null;
+        }
+
+        // ---- 작은 도우미 ----
+        const planEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        function planEstHours(km, up) { return km / PLAN_KMH + (up || 0) / PLAN_UP_MPH; }
+        function fmtHours(h) { const m = Math.round(h * 60); return `${Math.floor(m / 60)}시간 ${m % 60}분`; }
+        function planDday(dateStr) {
+            if (!dateStr) return '';
+            const t = new Date(dateStr + 'T00:00:00'), now = new Date(); now.setHours(0, 0, 0, 0);
+            const d = Math.round((t - now) / 86400000);
+            return d === 0 ? 'D-Day' : d > 0 ? `D-${d}` : `D+${-d}`;
+        }
+        function planDateText(dateStr) {
+            if (!dateStr) return '';
+            const t = new Date(dateStr + 'T00:00:00');
+            return `${t.getFullYear()}.${t.getMonth() + 1}.${t.getDate()}(${'일월화수목금토'[t.getDay()]})`;
+        }
+        function planTitle(p) { return p.mountain + (p.course ? ' · ' + p.course : ''); }
+        // 글 안의 주소는 눌러서 열 수 있게
+        function planLinkify(text) {
+            return planEsc(text).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" class="text-sky-400 underline break-all">${u}</a>`);
+        }
+
+        // ---- 목록 ----
+        function openPlansModal() {
+            document.getElementById('plans-modal').classList.remove('hidden');
+            renderPlanList();
+        }
+        function closePlansModal() { document.getElementById('plans-modal').classList.add('hidden'); planForm = null; }
+        async function renderPlanList(force) {
+            planForm = null;
+            document.getElementById('plans-title').textContent = '🏔 어디갈까';
+            const body = document.getElementById('plans-body');
+            body.innerHTML = '<div class="text-gray-400 text-center py-6">불러오는 중…</div>';
+            let list;
+            try { list = await getPlans(force); }
+            catch (e) { body.innerHTML = `<div class="text-red-400 text-center py-6">불러오지 못했습니다: ${planEsc(e.message)}</div>`; return; }
+            const want = list.filter(p => p.status !== 'done').sort((a, b) =>
+                (a.date ? 0 : 1) - (b.date ? 0 : 1) || (a.date && b.date ? a.date.localeCompare(b.date) : b.updatedAt - a.updatedAt));
+            const done = list.filter(p => p.status === 'done').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updatedAt - a.updatedAt);
+            const item = p => {
+                const dd = planDday(p.date);
+                const ddCls = dd.startsWith('D+') ? 'bg-gray-700 text-gray-300' : 'bg-emerald-700 text-white';
+                const gpx = p.gpxName
+                    ? `<div class="text-xs text-sky-300 mt-0.5">🗺 ${(p.totalDist / 1000).toFixed(1)}km · ↑${Math.round(p.totalAscent)}m · 예상 ${fmtHours(planEstHours(p.totalDist / 1000, p.totalAscent))}</div>`
+                    : '<div class="text-xs text-gray-500 mt-0.5">GPX 없음</div>';
+                const memo = (p.prep || p.note || '').split('\n')[0];
+                return `<div class="flex items-stretch gap-2 bg-gray-800 rounded-xl border border-gray-700">
+                    <button onclick="onPlanItem(${p.id})" class="flex-1 min-w-0 text-left px-3 py-2.5">
+                        <div class="flex items-center gap-2"><span class="font-bold text-white truncate">${planEsc(p.mountain)}</span>${dd && p.status !== 'done' ? `<span class="text-[10px] px-1.5 py-0.5 rounded ${ddCls} shrink-0">${dd}</span>` : ''}</div>
+                        ${p.course ? `<div class="text-xs text-gray-300 truncate">${planEsc(p.course)}</div>` : ''}
+                        ${p.date ? `<div class="text-xs text-amber-300 mt-0.5">📅 ${planDateText(p.date)}</div>` : ''}
+                        ${gpx}
+                        ${memo ? `<div class="text-[11px] text-gray-500 truncate mt-0.5">${planEsc(memo)}</div>` : ''}
+                    </button>
+                    <button onclick="openPlanForm(${p.id})" class="px-3 text-gray-400 hover:text-white border-l border-gray-700" title="수정" aria-label="수정">✎</button>
+                </div>`;
+            };
+            body.innerHTML = `
+                <button onclick="openPlanForm()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold mb-3 active:scale-95 transition">+ 가고 싶은 산 추가</button>
+                <div class="text-xs text-gray-400 mb-2">가고 싶은 곳 ${want.length}</div>
+                <div class="space-y-2">${want.length ? want.map(item).join('') : '<div class="text-gray-500 text-center py-4 text-xs">아직 없어요. 위 버튼으로 추가해 보세요.</div>'}</div>
+                ${done.length ? `<details class="mt-4"><summary class="text-xs text-gray-400 cursor-pointer select-none">다녀온 곳 ${done.length}</summary><div class="space-y-2 mt-2 opacity-80">${done.map(item).join('')}</div></details>` : ''}
+                <div class="text-[10px] text-gray-500 mt-4 leading-snug">GPX가 있는 코스를 누르면 지도에 경로를 보여 줍니다. 예상 시간은 휴식 제외, 평지 ${PLAN_KMH}km/h + 오르막 ${PLAN_UP_MPH}m/h 기준이에요.</div>`;
+        }
+        async function onPlanItem(id) {
+            const p = (plansCache || []).find(x => x.id === id);
+            if (!p) return;
+            if (p.gpxName) openPlanOnMap(p); else openPlanForm(id);
+        }
+
+        // ---- 지도에서 보기 ----
+        async function openPlanOnMap(p) {
+            showToast('경로를 불러오는 중...');
+            let points;
+            try { points = await getPlanPoints(p.id); } catch (e) { showToast('불러오기 실패: ' + e.message); return; }
+            if (!points || !points.length) { showToast('이 코스에는 GPX 경로가 없습니다.'); return; }
+            closePlansModal();
+            closeLibraryModal();
+            displayRoute({
+                id: null, _plan: p, name: '📅 ' + planTitle(p), year: '계획', points,
+                totalDist: p.totalDist || points[points.length - 1].cumDist, totalAscent: p.totalAscent, totalDescent: p.totalDescent
+            });
+        }
+        function updatePlanBanner() {
+            const el = document.getElementById('plan-banner');
+            if (!el) return;
+            const p = currentRouteData && !isShowAllMode ? currentRouteData._plan : null;
+            if (!p) { el.classList.add('hidden'); return; }
+            const dd = planDday(p.date);
+            el.textContent = `📅 계획 · ${p.mountain}${p.date ? ' · ' + planDateText(p.date) + (p.status !== 'done' && dd ? ' ' + dd : '') : ''}`;
+            el.classList.remove('hidden');
+        }
+
+        // ---- 추가/수정 ----
+        function openPlanForm(id) {
+            const rec = id ? Object.assign({}, (plansCache || []).find(x => x.id === id)) : { id: null, mountain: '', course: '', status: 'want', date: '', prep: '', note: '', gpxName: '' };
+            planForm = { rec, gpx: undefined };
+            document.getElementById('plans-title').textContent = id ? '🏔 코스 수정' : '🏔 가고 싶은 산 추가';
+            const inp = 'mt-1 w-full bg-gray-800 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400';
+            document.getElementById('plans-body').innerHTML = `
+                <div class="space-y-3">
+                    <label class="block text-xs text-gray-400">산 이름 <span class="text-red-400">*</span><input id="pf-mountain" type="text" maxlength="60" placeholder="예: 지리산" class="${inp}"></label>
+                    <label class="block text-xs text-gray-400">코스<input id="pf-course" type="text" maxlength="120" placeholder="예: 중산리 → 천왕봉 → 대원사" class="${inp}"></label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="block text-xs text-gray-400">갈 날짜<input id="pf-date" type="date" class="${inp}"></label>
+                        <label class="block text-xs text-gray-400">상태<select id="pf-status" class="${inp}"><option value="want">가고 싶음</option><option value="done">다녀옴</option></select></label>
+                    </div>
+                    <label class="block text-xs text-gray-400">준비사항<textarea id="pf-prep" rows="4" placeholder="예: 대피소 예약(11/1 오픈), 아이젠, 헤드랜턴, 첫차 시간" class="${inp}"></textarea></label>
+                    <label class="block text-xs text-gray-400">특이사항<textarea id="pf-note" rows="4" placeholder="예: 들머리 주차, 통제 기간, 참고 블로그 주소" class="${inp}"></textarea></label>
+                    <div class="bg-gray-800 rounded-lg p-3 space-y-2">
+                        <div class="text-xs text-gray-400">코스 GPX <span class="text-gray-500">(선택)</span></div>
+                        <div id="pf-gpx-info" class="text-sm"></div>
+                        <div class="flex gap-2">
+                            <button onclick="document.getElementById('pf-gpx-file').click()" class="flex-1 bg-sky-700 hover:bg-sky-600 text-white py-1.5 rounded-lg text-xs font-bold">GPX 올리기</button>
+                            <button id="pf-gpx-remove" onclick="removePlanGpx()" class="hidden flex-1 bg-gray-700 hover:bg-gray-600 text-white py-1.5 rounded-lg text-xs">GPX 빼기</button>
+                        </div>
+                        <input type="file" id="pf-gpx-file" accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden" onchange="onPlanGpxFile(event)">
+                    </div>
+                    <div id="pf-err" class="text-xs text-red-400 min-h-[1rem]"></div>
+                    <div class="flex gap-2">
+                        <button onclick="renderPlanList()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg">목록</button>
+                        <button onclick="submitPlanForm()" id="pf-save" class="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold">저장</button>
+                    </div>
+                    ${id ? `<div class="flex gap-2">
+                        ${rec.gpxName ? `<button onclick="openPlanOnMap(plansCache.find(x => x.id === ${id}))" class="flex-1 bg-sky-700 hover:bg-sky-600 text-white py-2 rounded-lg text-xs">🗺 지도에서 보기</button>` : ''}
+                        <button onclick="deletePlan(${id})" class="flex-1 bg-red-900/60 hover:bg-red-800 text-red-200 py-2 rounded-lg text-xs">삭제</button>
+                    </div>` : ''}
+                </div>`;
+            // 사용자 글은 value 로 넣는다
+            document.getElementById('pf-mountain').value = rec.mountain;
+            document.getElementById('pf-course').value = rec.course;
+            document.getElementById('pf-date').value = rec.date;
+            document.getElementById('pf-status').value = rec.status;
+            document.getElementById('pf-prep').value = rec.prep;
+            document.getElementById('pf-note').value = rec.note;
+            renderPlanGpxInfo();
+            if (!id) document.getElementById('pf-mountain').focus();
+        }
+        function renderPlanGpxInfo() {
+            const f = planForm; if (!f) return;
+            const box = document.getElementById('pf-gpx-info');
+            let name = '', km = 0, up = 0;
+            if (f.gpx) { name = f.gpx.name; km = f.gpx.totalDist / 1000; up = f.gpx.totalAscent; }
+            else if (f.gpx === undefined && f.rec.gpxName) { name = f.rec.gpxName; km = f.rec.totalDist / 1000; up = f.rec.totalAscent; }
+            document.getElementById('pf-gpx-remove').classList.toggle('hidden', !name);
+            box.innerHTML = name
+                ? `<div class="text-white break-all">${planEsc(name)}${f.gpx ? ' <span class="text-[10px] text-emerald-400">(새로 고름, 저장하면 반영)</span>' : ''}</div>
+                   <div class="text-xs text-sky-300">${km.toFixed(2)}km · ↑${Math.round(up)}m · 예상 ${fmtHours(planEstHours(km, up))}</div>`
+                : `<div class="text-xs text-gray-500">${f.gpx === null ? 'GPX를 뺍니다 (저장하면 반영)' : '없음 — 산 이름과 코스만 적어도 돼요'}</div>`;
+        }
+        async function onPlanGpxFile(event) {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (!file || !planForm) return;
+            const err = document.getElementById('pf-err'); err.textContent = '';
+            try {
+                const xmlDoc = new DOMParser().parseFromString(await file.text(), 'text/xml');
+                if (xmlDoc.getElementsByTagName('parsererror').length > 0) throw new Error('잘못된 GPX 형식');
+                const parsed = parseGPX(xmlDoc, file.name);
+                if (parsed.points.length < 2) throw new Error('경로 점이 없습니다');
+                planForm.gpx = parsed;
+                const m = document.getElementById('pf-mountain');
+                if (!m.value.trim()) m.value = file.name.replace(/\.gpx$/i, '');
+                renderPlanGpxInfo();
+            } catch (e) { err.textContent = 'GPX를 읽지 못했어요: ' + e.message; }
+        }
+        function removePlanGpx() {
+            if (!planForm) return;
+            planForm.gpx = planForm.rec.gpxName ? null : undefined;
+            renderPlanGpxInfo();
+        }
+        async function submitPlanForm() {
+            const f = planForm; if (!f) return;
+            const v = id => document.getElementById(id).value;
+            const rec = Object.assign({}, f.rec, {
+                mountain: v('pf-mountain').trim(), course: v('pf-course').trim(), date: v('pf-date'),
+                status: v('pf-status'), prep: v('pf-prep').trim(), note: v('pf-note').trim()
+            });
+            const err = document.getElementById('pf-err');
+            if (!rec.mountain) { err.textContent = '산 이름을 적어 주세요.'; return; }
+            const btn = document.getElementById('pf-save'); btn.disabled = true; btn.textContent = '저장 중…';
+            try {
+                const id = await savePlan(rec, f.gpx);
+                showToast('저장했습니다');
+                // 지금 지도에 열려 있는 계획이면 띠·상세 정보도 새 내용으로
+                if (currentRouteData && currentRouteData._plan && currentRouteData._plan.id === id) {
+                    const fresh = (await getPlans(true)).find(x => x.id === id);
+                    if (fresh) { currentRouteData._plan = fresh; currentRouteData.name = '📅 ' + planTitle(fresh); updatePlanBanner(); }
+                    if (f.gpx) { const p = (plansCache || []).find(x => x.id === id); if (p && p.gpxName) { await renderPlanList(); return openPlanOnMap(p); } }
+                }
+                renderPlanList(true);
+            } catch (e) {
+                err.textContent = '저장하지 못했습니다: ' + e.message;
+                btn.disabled = false; btn.textContent = '저장';
+            }
+        }
+        async function deletePlan(id) {
+            const p = (plansCache || []).find(x => x.id === id);
+            if (!p || !confirm(`"${planTitle(p)}"을(를) 삭제할까요?`)) return;
+            try { await deletePlanFromDB(id); } catch (e) { showToast('삭제 실패: ' + e.message); return; }
+            if (currentRouteData && currentRouteData._plan && currentRouteData._plan.id === id) currentRouteData._plan = Object.assign({}, p, { deleted: true });
+            showToast('삭제했습니다');
+            renderPlanList(true);
+        }
+        // 상세 통계 위쪽에 붙는 계획 정보
+        function planDetailHtml(p) {
+            const dd = planDday(p.date);
+            return `<div class="bg-emerald-950/40 border border-emerald-800 rounded-xl p-3 space-y-2">
+                <div class="flex justify-between items-start gap-2">
+                    <div class="min-w-0"><div class="text-white font-bold">📅 ${planEsc(planTitle(p))}</div>
+                    <div class="text-xs text-amber-300">${p.date ? planDateText(p.date) + (p.status !== 'done' && dd ? ' · ' + dd : '') : '날짜 미정'} · ${p.status === 'done' ? '다녀옴' : '가고 싶음'}</div></div>
+                    ${p.deleted ? '' : `<button onclick="closeDetailModal(); openPlansModal(); openPlanForm(${p.id})" class="shrink-0 bg-gray-700 hover:bg-gray-600 text-white px-2.5 py-1 rounded-lg text-xs">✎ 수정</button>`}
+                </div>
+                ${p.prep ? `<div><div class="text-[11px] text-gray-400">준비사항</div><div class="text-sm text-gray-100 whitespace-pre-wrap break-words">${planLinkify(p.prep)}</div></div>` : ''}
+                ${p.note ? `<div><div class="text-[11px] text-gray-400">특이사항</div><div class="text-sm text-gray-100 whitespace-pre-wrap break-words">${planLinkify(p.note)}</div></div>` : ''}
+            </div>`;
+        }
+        // ===== PLANS END =====
+
         function displayRoute(route) {
             isShowAllMode = false;
             // 저장된 경로도 열 때마다 현재 기준으로 상승/하강을 다시 계산
@@ -2055,6 +2355,7 @@
             resizeCanvas();
 
             if (route.id) localStorage.setItem('lastViewedRouteId', route.id);
+            updatePlanBanner();
             
             currentScrubDist = 0;
             drawGraph(0);
@@ -2567,6 +2868,7 @@
                                         clearRestMarkers();
                                         clearPlaces();
                                         clearPhotos();
+                                        updatePlanBanner();
                                         document.getElementById('graph-container').classList.add('hidden');
                                         document.getElementById('graph-container').classList.remove('flex');
                                         document.getElementById('top-right-controls').style.display = 'none';
@@ -2675,6 +2977,7 @@
             clearPhotos();
             map.closePopup();
             resetSectionAnalysis();
+            updatePlanBanner();
             
             let totalBounds = L.latLngBounds();
             
@@ -2804,6 +3107,9 @@
             const dKm = currentRouteData.totalDist / 1000;
             const th = tt / 3600000, mh = mt / 3600000;
             const fmt = ms => ms > 0 ? `${Math.floor(ms/3600000)}시간 ${Math.floor((ms%3600000)/60000)}분` : '0분';
+            const plan = currentRouteData._plan || null;
+            const hasTime = pts.some(p => p.time);
+            const estH = planEstHours(dKm, currentRouteData.totalAscent);
             
             // 최고 경사도 계산 로직
             let steep1 = null, steep2 = null;
@@ -2829,8 +3135,10 @@
             
             document.getElementById('detail-name').textContent = currentRouteData.name || '';
             document.getElementById('detail-content').innerHTML = `
-                <div class="flex justify-between items-start border-b border-gray-800 pb-2"><span class="text-gray-400">일시</span><span class="text-white text-right leading-snug">${formatTrackPeriod(pts)}</span></div>
+                ${plan ? planDetailHtml(plan) : ''}
+                ${hasTime ? `<div class="flex justify-between items-start border-b border-gray-800 pb-2"><span class="text-gray-400">일시</span><span class="text-white text-right leading-snug">${formatTrackPeriod(pts)}</span></div>` : (plan ? '' : `<div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">일시</span><span class="text-white">시간 기록 없음</span></div>`)}
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">거리</span><span class="text-white">${dKm.toFixed(2)} km</span></div>
+                ${hasTime ? `
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">전체 시간</span><span class="text-white">${fmt(tt)}</span></div>
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">휴식 제외</span><span class="text-white">${fmt(mt)}</span></div>
                 <div class="border-b border-gray-800 pb-2">
@@ -2839,6 +3147,7 @@
                 </div>
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">평균 (포함)</span><span class="text-white">${th>0?(dKm/th).toFixed(1):0} km/h</span></div>
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">평균 (제외)</span><span class="text-white">${mh>0?(dKm/mh).toFixed(1):0} km/h</span></div>
+` : `<div class="border-b border-gray-800 pb-2"><div class="flex justify-between"><span class="text-gray-400">예상 이동 시간</span><span class="text-amber-300 font-bold">${fmtHours(estH)}</span></div><div class="text-[10px] text-gray-500 mt-0.5">휴식 제외 · 평지 ${PLAN_KMH}km/h + 오르막 ${PLAN_UP_MPH}m/h 기준</div></div>`}
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">상승</span><span class="text-green-400">+${currentRouteData.totalAscent.toFixed(0)} m</span></div>
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">하강</span><span class="text-red-400">-${currentRouteData.totalDescent.toFixed(0)} m</span></div>
                 <div class="flex justify-between border-b border-gray-800 pb-2"><span class="text-gray-400">최고경사 1위</span><span class="text-yellow-400 font-bold">${formatGrad(steep1)}</span></div>
@@ -2876,7 +3185,7 @@
                     <div class="text-[10px] text-gray-500 leading-snug">ACSM 보행 대사식 기준: 수평 이동 거리와 고도 상승량으로 활동 소모를 계산하고, 지형 계수(Pandolf/Soule-Goldman 지형계수를 참고한 보정)를 곱했습니다. 전체 소모는 활동 소모에 안정시 대사(1 MET = 체중 1kg당 시간당 약 1.05kcal x 체중 x 총 시간)를 더한 값입니다. 상승·하강은 GPS 고도 잡음(앞뒤 15m 평균, ±3m 이내 변화 무시)을 제거한 값이라 위 "상승" 수치와 조금 다를 수 있습니다. 배낭·지형 선택은 '기록 저장' 때 이 경로에 함께 저장됩니다. 오차는 ±20% 안팎의 추정치입니다.</div>
                 </div>
 
-                <div class="border-t border-gray-700 pt-3 space-y-2">
+                ${plan ? '' : `<div class="border-t border-gray-700 pt-3 space-y-2">
                     <div class="text-gray-300 font-bold">나의 기록</div>
                     <label class="block text-xs text-gray-400">물 섭취량 (L)
                         <input id="log-water" type="number" inputmode="decimal" min="0" step="0.1" placeholder="예: 1.5" class="mt-1 w-full bg-gray-800 text-white border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400">
@@ -2894,7 +3203,7 @@
                 <div id="detail-photos" class="hidden border-t border-gray-700 pt-3"></div>
                 <div class="border-t border-gray-700 pt-3">
                     <button onclick="openAlbum()" class="w-full bg-sky-600 hover:bg-sky-500 text-white py-2 rounded-lg text-sm font-bold active:scale-95 transition">📸 이 경로로 앨범 만들기</button>
-                </div>
+                </div>`}
             `;
 
             // 입력칸 초기값 (사용자 텍스트는 innerHTML이 아닌 value로 넣어 안전하게 처리)
@@ -2903,14 +3212,16 @@
             renderDetailPlaces();
             renderDetailPhotos();
             const ul = currentRouteData.userLog || {};
-            energyCache = computeEnergyProfile(pts, (mt + rt) / 3600000);
+            energyCache = computeEnergyProfile(pts, hasTime ? (mt + rt) / 3600000 : estH);
             document.getElementById('energy-terrain').value = String(ul.terrain || 1.1);
             document.getElementById('energy-body-kg').value = savedBody;
             document.getElementById('energy-pack-kg').value = ul.packKg || 0;
-            document.getElementById('log-water').value = (ul.waterL === null || ul.waterL === undefined) ? '' : ul.waterL;
-            document.getElementById('log-meals').value = ul.meals || '';
-            document.getElementById('log-notes').value = ul.notes || '';
-            document.getElementById('log-saved-at').textContent = ul.updatedAt ? `마지막 저장: ${formatLogTime(ul.updatedAt)}` : '';
+            if (!plan) {
+                document.getElementById('log-water').value = (ul.waterL === null || ul.waterL === undefined) ? '' : ul.waterL;
+                document.getElementById('log-meals').value = ul.meals || '';
+                document.getElementById('log-notes').value = ul.notes || '';
+                document.getElementById('log-saved-at').textContent = ul.updatedAt ? `마지막 저장: ${formatLogTime(ul.updatedAt)}` : '';
+            }
             updateEnergyDisplay();
             document.getElementById('detail-modal').classList.remove('hidden');
         }

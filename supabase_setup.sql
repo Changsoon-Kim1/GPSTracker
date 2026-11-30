@@ -81,3 +81,28 @@ drop policy if exists "own rows" on public.gpx_place_cells;
 create policy "own rows" on public.gpx_place_cells
   for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 어디갈까: 앞으로 가고 싶은 산 (v0.4.0)
+create table if not exists public.gpx_plans (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id bigint not null,
+  mountain text not null,
+  course text,
+  status text not null default 'want',   -- want(가고 싶음) / done(다녀옴)
+  plan_date date,
+  prep text,                             -- 준비사항 (자유 글)
+  note text,                             -- 특이사항 (자유 글)
+  gpx_name text,                         -- GPX를 올렸을 때만
+  total_dist double precision default 0,
+  total_ascent double precision default 0,
+  total_descent double precision default 0,
+  overview jsonb,
+  points text,
+  created_at bigint,
+  updated_at bigint,
+  primary key (user_id, id)
+);
+alter table public.gpx_plans enable row level security;
+drop policy if exists "own rows" on public.gpx_plans;
+create policy "own rows" on public.gpx_plans for all to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
