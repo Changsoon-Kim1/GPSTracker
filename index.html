@@ -411,7 +411,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.4.2';
+        const APP_VERSION = 'v0.4.3';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -497,7 +497,7 @@
 
         function clearRouteHighlight() {
             if (selectedRouteLine) {
-                try { selectedRouteLine.setStyle(ROUTE_STYLE); } catch (e) {}
+                try { selectedRouteLine.setStyle(selectedRouteLine._baseStyle || ROUTE_STYLE); } catch (e) {}
                 selectedRouteLine = null;
             }
         }
@@ -2240,14 +2240,19 @@
                 const ll = (row.overview || []).map(q => [q[0], q[1]]);
                 if (!p || ll.length < 2) return;
                 const line = L.polyline(ll, { ...PLAN_LINE_STYLE, renderer: allRoutesRenderer, bubblingMouseEvents: false });
+                line._baseStyle = PLAN_LINE_STYLE;
                 line.on('click', e => {
+                    clearRouteHighlight();
                     const dd = planDday(p.date);
-                    L.popup({ className: 'route-popup', autoPan: true })
-                        .setLatLng(e.latlng)
+                    routePopup.setLatLng(e.latlng)
                         .setContent(`<div class="text-xs leading-snug"><div class="font-bold text-emerald-300">📅 ${planEsc(planTitle(p))}</div>
                             <div class="text-gray-300">${p.date ? planDateText(p.date) + (dd ? ' · ' + dd : '') : '날짜 미정'} · ${(p.totalDist / 1000).toFixed(1)}km · ↑${Math.round(p.totalAscent)}m</div>
                             <button onclick="openPlanOnMap(plansCache.find(x => x.id === ${p.id}))" class="mt-1.5 w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded px-2 py-1 font-bold">지도에서 열기</button></div>`)
                         .openOn(map);
+                    // 기록 경로와 같은 방식으로 강조 (말풍선을 닫으면 원래 초록 점선으로)
+                    selectedRouteLine = line;
+                    line.setStyle({ color: '#facc15', weight: 8, opacity: 1, dashArray: null });
+                    line.bringToFront();
                 });
                 planOverlayGroup.addLayer(line);
             });
