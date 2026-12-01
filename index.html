@@ -452,7 +452,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.12';
+        const APP_VERSION = 'v0.6.13';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2391,8 +2391,8 @@
         function v3dMix(a, b, f) {
             return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
         }
-        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.2초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
-        const V3D_HOLD = 0.2, V3D_RAMP = 0.35;
+        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.25초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
+        const V3D_HOLD = 0.25, V3D_RAMP = 0.35;
         function v3dBuildTimeline() {
             const R = V3D.d, M = V3D.T - V3D_INTRO - V3D_OUTRO;
             // 봉우리 높이(없으면 그 지점 경로 고도)로 높은 순 3곳. 같은 봉우리가 두 번 나오면 한 번만.
@@ -2469,7 +2469,7 @@
                 });
             } catch (e) { /* 웨이포인트 없이 진행 */ }
             v3dBuildTimeline();
-            // 영상 길이: '자동'이면 거리에 맞춘다 (공룡능선 약 20km → 35초, 5km → 약 24초, 20~60초)
+            // 영상 길이: '자동'이면 거리에 맞춘다 (공룡능선 약 20km → 32초, 5km → 약 21초, 17~57초)
             const lenSel = document.getElementById('v3d-len');
             V3D.autoT = v3dAutoLen(V3D.d.total);
             lenSel.options[0].textContent = `자동 ${V3D.autoT}초`;
@@ -2647,7 +2647,7 @@
         }
         function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
         function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
-        function v3dAutoLen(m) { return Math.max(20, Math.min(60, Math.round(12 + 5.2 * Math.sqrt(Math.max(0, m) / 1000)))); }
+        function v3dAutoLen(m) { return Math.max(17, Math.min(57, Math.round(9 + 5.2 * Math.sqrt(Math.max(0, m) / 1000)))); }
         function v3dSetLen(v) { V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) v3dBuildTimeline(); v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
         const V3D_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
