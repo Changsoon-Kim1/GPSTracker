@@ -248,12 +248,12 @@
             <div class="flex items-center gap-2">
                 <button id="v3d-play" onclick="v3dToggle()" class="w-9 h-9 shrink-0 rounded-full bg-yellow-400 text-black font-bold">▶</button>
                 <input id="v3d-seek" type="range" min="0" max="1000" value="0" class="flex-1 min-w-0 accent-yellow-400" oninput="v3dSeek(this.value)">
-                <span id="v3d-clock" class="text-white text-xs tabular-nums shrink-0">0:00 / 0:30</span>
+                <span id="v3d-clock" class="text-white text-xs tabular-nums shrink-0">0:00 / 0:35</span>
             </div>
             <div class="flex items-center gap-2 mt-2">
                 <button id="v3d-rec" onclick="v3dRecord()" class="shrink-0 w-9 h-8 bg-gray-800 text-white text-base rounded flex items-center justify-center" title="MP4 영상 파일로 저장" aria-label="영상 저장">💾</button>
                 <select id="v3d-ratio" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 비율"><option value="9:16">9:16 세로</option><option value="3:4">3:4 세로</option><option value="4:3">4:3 가로</option></select>
-                <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="30" selected>30초</option><option value="45">45초</option><option value="60">60초</option></select>
+                <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="30">30초</option><option value="35" selected>35초</option><option value="45">45초</option><option value="60">60초</option></select>
                 <select id="v3d-sat" onchange="v3dSetSat(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="위성사진"><option value="vworld">브이월드</option><option value="esri">Esri</option></select>
             </div>
         </div>
@@ -452,7 +452,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.10';
+        const APP_VERSION = 'v0.6.11';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2281,7 +2281,7 @@
         const V3D_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
         const V3D_KIND = k => k === 'wp' ? { sym: '▲', color: '#ef4444' } : (PLACE_KIND[k] || PLACE_KIND.peak);
         const V3D_INTRO = 4, V3D_OUTRO = 5, V3D_PITCH = 62, V3D_EXAG = 1.4;
-        const V3D = { map: null, route: null, d: null, T: 30, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
+        const V3D = { map: null, route: null, d: null, T: 35, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
         let v3dLibP = null;
         function v3dLoadLib() {
             if (window.maplibregl) return Promise.resolve();
@@ -2375,7 +2375,7 @@
         const v3dEase = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
         const v3dLerp = (a, b, f) => a + (b - a) * f;
         const v3dLerpAng = (a, b, f) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * f; };
-        function v3dFollowZoom(R) { return Math.max(14.0, Math.min(15.9, 15.7 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)); }
+        function v3dFollowZoom(R) { return Math.max(13.0, Math.min(14.9, 14.7 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)); }
         function v3dTab(R, arr, d) {
             const x = Math.max(0, Math.min(1, d / (R.total || 1))) * R.N, i = Math.min(R.N - 1, Math.floor(x)), f = x - i;
             return Array.isArray(arr[i]) ? [arr[i][0] + (arr[i + 1][0] - arr[i][0]) * f, arr[i][1] + (arr[i + 1][1] - arr[i][1]) * f] : arr[i] + (arr[i + 1] - arr[i]) * f;
@@ -2391,15 +2391,18 @@
         function v3dMix(a, b, f) {
             return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
         }
-        // 봉우리를 지날 때 잠깐(0.4초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
-        const V3D_HOLD = 0.4, V3D_RAMP = 0.35;
+        // 주요 봉우리(가장 높은 2곳)를 지날 때 잠깐(0.2초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
+        const V3D_HOLD = 0.2, V3D_RAMP = 0.35;
         function v3dBuildTimeline() {
             const R = V3D.d, M = V3D.T - V3D_INTRO - V3D_OUTRO;
-            let stops = (V3D.places || []).filter(p => p.k === 'peak' && p.d > 50 && p.d < R.total - 50).map(p => p.d).sort((a, b) => a - b);
-            stops = stops.filter((d, i) => i === 0 || d - stops[i - 1] > 150);
-            // 멈춤이 너무 많으면 전체 시간의 25%까지만 쓴다
-            const maxStops = Math.floor(M * 0.25 / (V3D_HOLD + V3D_RAMP));
-            if (stops.length > maxStops) { const step = stops.length / maxStops; stops = Array.from({ length: maxStops }, (_, i) => stops[Math.floor(i * step)]); }
+            // 봉우리 높이(없으면 그 지점 경로 고도)로 높은 순 2곳. 같은 봉우리가 두 번 나오면 한 번만.
+            const eleOf = p => p.e != null && isFinite(p.e) ? Number(p.e) : (v3dPosAt(R.pts, p.d).ele || 0);
+            const peaks = (V3D.places || []).filter(p => p.k === 'peak' && p.d > 50 && p.d < R.total - 50)
+                .sort((a, b) => eleOf(b) - eleOf(a));
+            const top = [];
+            for (const p of peaks) { if (top.length >= 2) break; if (!top.some(q => q.n === p.n || Math.abs(q.d - p.d) < 150)) top.push(p); }
+            V3D.majorPeaks = new Set(top.map(p => p.n));
+            const stops = top.map(p => p.d).sort((a, b) => a - b);
             const moveT = M - stops.length * V3D_HOLD;
             const knots = [0].concat(stops, [R.total]);
             const segs = []; let t0 = 0;
@@ -2466,7 +2469,7 @@
                 });
             } catch (e) { /* 웨이포인트 없이 진행 */ }
             v3dBuildTimeline();
-            V3D.T = Number(document.getElementById('v3d-len').value) || 30;
+            V3D.T = Number(document.getElementById('v3d-len').value) || 35;
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
             document.getElementById('v3d-sub').textContent = v3dDateText(V3D.d.t0);
@@ -2578,7 +2581,7 @@
             (V3D.places || []).forEach(p => {
                 if (!p.el) return;
                 p.el.style.opacity = String(v3dPlaceAlpha(p, d));
-                const near = p.k === 'peak' && Math.abs(p.d - d) < 60;
+                const near = p.k === 'peak' && V3D.majorPeaks && V3D.majorPeaks.has(p.n) && Math.abs(p.d - d) < 60;
                 p.el.style.fontSize = near ? '17px' : '13px';
                 p.el.style.color = near ? '#fde047' : '#fff';
             });
@@ -2640,7 +2643,7 @@
         }
         function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
         function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
-        function v3dSetLen(v) { V3D.T = Number(v) || 30; if (V3D.d) v3dBuildTimeline(); v3dApply(Math.min(V3D.t, V3D.T)); }
+        function v3dSetLen(v) { V3D.T = Number(v) || 35; if (V3D.d) v3dBuildTimeline(); v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
         const V3D_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
         const V3D_REC = { W: 720, H: 1280, FPS: 30 };
@@ -2680,7 +2683,7 @@
                     if (a <= 0) return;
                     const pp = map.project([p.lon, p.lat]), x = pp.x * sx, y = pp.y * sy - 6 * k;
                     if (x < -100 || x > W + 100 || y < 0 || y > H + 20) return;
-                    const K = V3D_KIND(p.k), near = p.k === 'peak' && Math.abs(p.d - st.d) < 60;
+                    const K = V3D_KIND(p.k), near = p.k === 'peak' && V3D.majorPeaks && V3D.majorPeaks.has(p.n) && Math.abs(p.d - st.d) < 60;
                     ctx.font = `700 ${(near ? 24 : 18) * k}px sans-serif`;
                     const label = ' ' + p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '');
                     const sw = ctx.measureText(K.sym).width, tw = ctx.measureText(label).width, x0 = x - (sw + tw) / 2;
