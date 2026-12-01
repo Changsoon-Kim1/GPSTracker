@@ -186,9 +186,12 @@
                 <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 12h14"></path></svg>
             </button>
             <div id="zoom-level-bubble" class="absolute right-9 -top-1 min-w-[2.25rem] text-center px-3 py-1.5 rounded-full bg-gray-900/55 text-white text-base font-bold border border-sky-400/50 shadow-lg whitespace-nowrap pointer-events-none transition-opacity duration-300 opacity-0 backdrop-blur-sm" style="margin:0"></div>
-            <button onclick="cycleBaseMap()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="지도 종류 바꾸기">
-                <svg class="w-3.5 h-3.5 text-teal-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5m-18 4l9 5 9-5"></path></svg>
-            </button>
+            <div class="relative">
+                <button onclick="toggleBaseMenu(event)" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="지도 종류" aria-label="지도 종류">
+                    <svg class="w-3.5 h-3.5 text-teal-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l9 5-9 5-9-5 9-5zm-9 9l9 5 9-5m-18 4l9 5 9-5"></path></svg>
+                </button>
+                <div id="basemap-menu" class="hidden absolute right-9 top-0 w-44 bg-gray-900/95 border border-gray-700 rounded-xl shadow-2xl py-1 backdrop-blur-sm text-sm"></div>
+            </div>
         </div>
     </div>
 
@@ -222,6 +225,32 @@
                 </span>
             </div>
             <div id="library-list-content" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
+        </div>
+    </div>
+
+    <!-- 3D 경로 영상 (미리보기) -->
+    <div id="v3d-modal" class="hidden fixed inset-0 z-[3500] bg-black select-none">
+        <div id="v3d-map" class="absolute inset-0"></div>
+        <div id="v3d-intro" class="absolute left-4 right-4 bottom-28 transition-opacity duration-700 pointer-events-none">
+            <div id="v3d-title" class="text-white text-2xl font-extrabold leading-tight" style="text-shadow:0 2px 8px rgba(0,0,0,.8)"></div>
+            <div id="v3d-sub" class="inline-block mt-2 bg-yellow-400 text-black text-xs font-bold px-2 py-1 rounded-sm"></div>
+        </div>
+        <div id="v3d-hud" class="absolute left-3 top-3 transition-opacity duration-700 pointer-events-none bg-black/35 rounded-lg p-2" style="opacity:0">
+            <canvas id="v3d-prof" style="width:180px;height:40px;display:block"></canvas>
+            <div class="flex gap-3 text-white text-xs font-bold mt-1" style="text-shadow:0 0 3px #000">
+                <span>📏 <span id="v3d-dist">0 km</span></span><span>⏱ <span id="v3d-time">–</span></span><span>⛰ <span id="v3d-ele">–</span></span>
+            </div>
+        </div>
+        <button onclick="close3D()" class="absolute right-3 top-3 w-9 h-9 rounded-full bg-black/50 text-white text-xl leading-none" aria-label="닫기">&times;</button>
+        <div class="absolute left-0 right-0 bottom-0 px-3 pt-6 pb-3 bg-gradient-to-t from-black/75 to-transparent">
+            <div id="v3d-status" class="text-[11px] text-gray-200 mb-1.5"></div>
+            <div class="flex items-center gap-2">
+                <button id="v3d-play" onclick="v3dToggle()" class="w-9 h-9 shrink-0 rounded-full bg-yellow-400 text-black font-bold">▶</button>
+                <input id="v3d-seek" type="range" min="0" max="1000" value="0" class="flex-1 min-w-0 accent-yellow-400" oninput="v3dSeek(this.value)">
+                <span id="v3d-clock" class="text-white text-xs tabular-nums shrink-0">0:00 / 0:45</span>
+                <select id="v3d-sat" onchange="v3dSetSat(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1" title="위성사진"><option value="vworld">브이월드</option><option value="esri">Esri</option></select>
+                <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1"><option value="30">30초</option><option value="45" selected>45초</option><option value="60">60초</option></select>
+            </div>
         </div>
     </div>
 
@@ -418,7 +447,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.5.2';
+        const APP_VERSION = 'v0.6.0';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -480,6 +509,25 @@
             if (announce) showToast('지도: ' + b.name);
         }
         function cycleBaseMap() { setBaseMap((baseIdx + 1) % BASEMAPS.length, true, true); }
+        // 지도 종류 드롭다운
+        function toggleBaseMenu(ev) {
+            if (ev) ev.stopPropagation();
+            const m = document.getElementById('basemap-menu');
+            if (!m.classList.contains('hidden')) { m.classList.add('hidden'); return; }
+            m.innerHTML = '';
+            BASEMAPS.forEach((b, i) => {
+                if (b.key === 'osmde') return; // 대체 서버는 자동 전환용
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left px-3 py-2 hover:bg-gray-800 flex items-center gap-2 ' + (i === baseIdx ? 'text-teal-300 font-bold' : 'text-gray-200');
+                btn.innerHTML = `<span class="w-4 shrink-0">${i === baseIdx ? '✓' : ''}</span><span></span>`;
+                btn.lastChild.textContent = b.name;
+                btn.onclick = (e) => { e.stopPropagation(); m.classList.add('hidden'); if (i !== baseIdx) setBaseMap(i, true, true); };
+                m.appendChild(btn);
+            });
+            m.classList.remove('hidden');
+        }
+        document.addEventListener('click', () => { const m = document.getElementById('basemap-menu'); if (m) m.classList.add('hidden'); });
 
         (function initBaseMap() {
             let key = null;
@@ -2216,6 +2264,249 @@
         }
         // ===== PHOTOS END =====
 
+        // ===== V3D BEGIN (3D 경로 영상 미리보기: MapLibre GL + 브이월드 위성 + AWS 지형) =====
+        // 3D 엔진은 이 화면을 열 때만 불러온다. 위성사진은 브이월드, 안 되면 Esri 로 바꾼다. 지형 높이는 AWS 공개 지형 타일.
+        const V3D_LIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
+        const V3D_DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+        const V3D_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        const V3D_INTRO = 4, V3D_OUTRO = 5, V3D_PITCH = 62, V3D_EXAG = 1.4;
+        const V3D = { map: null, route: null, d: null, T: 45, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
+        let v3dLibP = null;
+        function v3dLoadLib() {
+            if (window.maplibregl) return Promise.resolve();
+            if (!v3dLibP) v3dLibP = new Promise((res, rej) => {
+                const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = V3D_LIB + '.css'; document.head.appendChild(css);
+                const sc = document.createElement('script'); sc.src = V3D_LIB + '.js';
+                sc.onload = () => res(); sc.onerror = () => { v3dLibP = null; rej(new Error('3D 엔진을 불러오지 못했습니다 (인터넷 연결 확인)')); };
+                document.head.appendChild(sc);
+            });
+            return v3dLibP;
+        }
+        // ---- 경로 준비: 10m 간격으로 줄이고, 거리로 위치·방향을 찾을 수 있게 ----
+        function v3dPrepare(route) {
+            const src = route.points.filter(p => isFinite(p.lat) && isFinite(p.lon));
+            const pts = [];
+            src.forEach((p, i) => { if (!pts.length || i === src.length - 1 || (p.cumDist || 0) - pts[pts.length - 1].d >= 10) pts.push({ lat: p.lat, lon: p.lon, d: p.cumDist || 0, ele: p.ele, time: p.time }); });
+            const total = pts[pts.length - 1].d;
+            // 카메라 방향: 앞뒤 구간의 진행 방향을 평균해 부드럽게 (경로 길이에 맞춰 창 크기 조절)
+            const W = Math.max(300, Math.min(1500, total * 0.06));
+            const N = 600, bears = [];
+            const toXY = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return [(b.lon - a.lon) * k, b.lat - a.lat]; };
+            for (let s = 0; s <= N; s++) {
+                const d = total * s / N;
+                let vx = 0, vy = 0;
+                for (let j = -6; j <= 6; j++) {
+                    const a = v3dPosAt(pts, d + W * (j - 0.5) / 6), b = v3dPosAt(pts, d + W * (j + 0.5) / 6);
+                    const [x, y] = toXY(a, b), len = Math.hypot(x, y) || 1, w = 1 - Math.abs(j) / 7;
+                    vx += x / len * w; vy += y / len * w;
+                }
+                bears.push(Math.atan2(vx, vy) * 180 / Math.PI);
+            }
+            for (let i = 1; i < bears.length; i++) { while (bears[i] - bears[i - 1] > 180) bears[i] -= 360; while (bears[i] - bears[i - 1] < -180) bears[i] += 360; }
+            let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+            pts.forEach(p => { s = Math.min(s, p.lat); n = Math.max(n, p.lat); w = Math.min(w, p.lon); e = Math.max(e, p.lon); });
+            const t0 = (src.find(p => p.time) || {}).time || null;
+            const eles = pts.map(p => p.ele).filter(x => x != null && isFinite(x));
+            return { pts, total, bears, N, bounds: [[w, s], [e, n]], t0, eMin: eles.length ? Math.min(...eles) : 0, eMax: eles.length ? Math.max(...eles) : 1 };
+        }
+        function v3dPosAt(pts, d) {
+            if (d <= 0) return pts[0];
+            const last = pts[pts.length - 1];
+            if (d >= last.d) return last;
+            let lo = 0, hi = pts.length - 1;
+            while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].d <= d) lo = m; else hi = m; }
+            const a = pts[lo], b = pts[hi], f = (d - a.d) / ((b.d - a.d) || 1);
+            const ip = (x, y) => (x == null || y == null) ? (x == null ? y : x) : x + (y - x) * f;
+            return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, d, ele: ip(a.ele, b.ele), time: ip(a.time, b.time), i: lo };
+        }
+        function v3dBearingAt(R, d) {
+            const x = Math.max(0, Math.min(1, d / (R.total || 1))) * R.N, i = Math.min(R.N - 1, Math.floor(x)), f = x - i;
+            return R.bears[i] + (R.bears[i + 1] - R.bears[i]) * f;
+        }
+        const v3dEase = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+        const v3dLerp = (a, b, f) => a + (b - a) * f;
+        const v3dLerpAng = (a, b, f) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * f; };
+        function v3dFollowZoom(R) { return Math.max(13.2, Math.min(15.2, 15 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)); }
+        function v3dFollowCam(R, d) {
+            const p = v3dPosAt(R.pts, d);
+            return { center: [p.lon, p.lat], zoom: v3dFollowZoom(R), pitch: V3D_PITCH, bearing: v3dBearingAt(R, d) };
+        }
+        function v3dOverviewCam(R, bearing, pitch) {
+            const c = V3D.map.cameraForBounds(R.bounds, { padding: 60, bearing: bearing || 0 }) || { center: { lng: R.pts[0].lon, lat: R.pts[0].lat }, zoom: 12 };
+            const ctr = c.center.lng != null ? [c.center.lng, c.center.lat] : c.center;
+            return { center: ctr, zoom: c.zoom - 0.35, pitch: pitch, bearing: bearing || 0 };
+        }
+        function v3dMix(a, b, f) {
+            return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
+        }
+        // 시간 t(초) → 카메라와 진행 거리
+        function v3dStateAt(t) {
+            const R = V3D.d, T = V3D.T, M = T - V3D_INTRO - V3D_OUTRO;
+            if (t < V3D_INTRO) {
+                const f = v3dEase(t / V3D_INTRO);
+                return { cam: v3dMix(v3dOverviewCam(R, 0, 35), v3dFollowCam(R, 0), f), d: 0 };
+            }
+            if (t < V3D_INTRO + M) {
+                const d = R.total * (t - V3D_INTRO) / M;
+                return { cam: v3dFollowCam(R, d), d };
+            }
+            const f = v3dEase(Math.min(1, (t - V3D_INTRO - M) / V3D_OUTRO));
+            const endB = v3dBearingAt(R, R.total);
+            return { cam: v3dMix(v3dFollowCam(R, R.total), v3dOverviewCam(R, endB - 25, 45), f), d: R.total };
+        }
+
+        // ---- 화면 ----
+        async function open3D() {
+            const route = currentRouteData;
+            if (!route || !route.points || route.points.length < 2) { showToast('경로를 먼저 열어 주세요'); return; }
+            closeDetailModal();
+            const box = document.getElementById('v3d-modal');
+            box.classList.remove('hidden');
+            document.getElementById('v3d-status').textContent = '3D 엔진을 불러오는 중…';
+            try { await v3dLoadLib(); } catch (e) { document.getElementById('v3d-status').textContent = e.message; return; }
+            v3dStop();
+            if (V3D.map) { V3D.map.remove(); V3D.map = null; }
+            V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
+            V3D.T = Number(document.getElementById('v3d-len').value) || 45;
+            v3dDrawProfileBase();
+            document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
+            document.getElementById('v3d-sub').textContent = v3dDateText(V3D.d.t0);
+            const R = V3D.d;
+            const map = new maplibregl.Map({
+                container: 'v3d-map', attributionControl: { compact: true },
+                style: {
+                    version: 8,
+                    sources: {
+                        sat: { type: 'raster', tiles: [VWORLD_URL('Satellite', 'jpeg')], tileSize: 256, minzoom: 6, maxzoom: 19, attribution: '© 브이월드(국토교통부)' },
+                        dem: { type: 'raster-dem', tiles: [V3D_DEM], tileSize: 256, encoding: 'terrarium', maxzoom: 15, attribution: '지형: AWS Terrain Tiles' },
+                        route: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: R.pts.map(p => [p.lon, p.lat]) } } },
+                        trail: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } },
+                        cur: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Point', coordinates: [R.pts[0].lon, R.pts[0].lat] } } }
+                    },
+                    layers: [
+                        { id: 'bg', type: 'background', paint: { 'background-color': '#9fb7cf' } },
+                        { id: 'sat', type: 'raster', source: 'sat' },
+                        { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-opacity': 0.45 } },
+                        { id: 'trail-casing', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#713f12', 'line-width': 7, 'line-opacity': 0.6 } },
+                        { id: 'trail', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#facc15', 'line-width': 4 } },
+                        { id: 'cur', type: 'circle', source: 'cur', paint: { 'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': '#facc15', 'circle-stroke-width': 3 } }
+                    ],
+                    terrain: { source: 'dem', exaggeration: V3D_EXAG },
+                    sky: { 'sky-color': '#7fb0e8', 'horizon-color': '#d8e6f3', 'fog-color': '#d8e6f3', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 }
+                },
+                maxPitch: 75, preserveDrawingBuffer: true, fadeDuration: 0
+            });
+            V3D.map = map; V3D.satName = '브이월드'; document.getElementById('v3d-sat').value = 'vworld';
+            map.on('error', (e) => {
+                // 브이월드 위성이 3D 엔진에서 안 되면(접근 제한 등) Esri 위성으로 바꾼다
+                if (e && e.sourceId === 'sat' && V3D.satName === '브이월드') {
+                    V3D.satErr++;
+                    if (V3D.satErr >= 3 && V3D.satErr > V3D.satOk) {
+                        v3dSetSat('esri');
+                        v3dStatus('브이월드 위성을 쓸 수 없어 Esri 위성으로 바꿨습니다');
+                    }
+                }
+            });
+            map.on('sourcedata', (e) => { if (e.sourceId === 'sat' && e.tile) V3D.satOk++; });
+            map.once('load', () => {
+                v3dApply(0);
+                v3dStatus('지도 조각을 받는 중… (처음엔 10~20초)');
+                map.once('idle', () => { v3dStatus(`위성: ${V3D.satName} · 지형 ×${V3D_EXAG}`); v3dPlay(); });
+            });
+        }
+        function v3dSetSat(k) {
+            const s = V3D.map && V3D.map.getSource('sat');
+            V3D.satName = k === 'esri' ? 'Esri' : '브이월드';
+            if (s && s.setTiles) s.setTiles([k === 'esri' ? V3D_ESRI : VWORLD_URL('Satellite', 'jpeg')]);
+            const sel = document.getElementById('v3d-sat'); if (sel) sel.value = k;
+            V3D.satErr = 0; V3D.satOk = 0;
+        }
+        function v3dStatus(t) { const el = document.getElementById('v3d-status'); if (el) el.textContent = t; }
+        function v3dDateText(t) {
+            if (!t) return '';
+            const d = new Date(t);
+            return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
+        }
+        function close3D() {
+            v3dStop();
+            if (V3D.map) { V3D.map.remove(); V3D.map = null; }
+            document.getElementById('v3d-modal').classList.add('hidden');
+        }
+        function v3dApply(t) {
+            const map = V3D.map, R = V3D.d;
+            if (!map || !R) return;
+            V3D.t = Math.max(0, Math.min(V3D.T, t));
+            const st = v3dStateAt(V3D.t);
+            map.jumpTo(st.cam);
+            const cur = v3dPosAt(R.pts, st.d);
+            const coords = R.pts.slice(0, (cur.i == null ? (st.d > 0 ? R.pts.length : 0) : cur.i + 1)).map(p => [p.lon, p.lat]);
+            if (st.d > 0) coords.push([cur.lon, cur.lat]);
+            map.getSource('trail').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords.length > 1 ? coords : [] } });
+            map.getSource('cur').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [cur.lon, cur.lat] } });
+            v3dHud(st.d, cur);
+        }
+        function v3dHud(d, cur) {
+            const R = V3D.d;
+            document.getElementById('v3d-dist').textContent = (d / 1000).toFixed(1) + ' km';
+            const el = (R.t0 && cur.time) ? Math.max(0, cur.time - R.t0) : null;
+            document.getElementById('v3d-time').textContent = el != null ? `${Math.floor(el / 3600000)}:${String(Math.floor(el % 3600000 / 60000)).padStart(2, '0')}` : '–';
+            document.getElementById('v3d-ele').textContent = cur.ele != null ? Math.round(cur.ele) + ' m' : '–';
+            const intro = document.getElementById('v3d-intro');
+            intro.style.opacity = V3D.t < V3D_INTRO - 0.8 ? '1' : '0';
+            document.getElementById('v3d-hud').style.opacity = V3D.t < V3D_INTRO - 0.8 ? '0' : '1';
+            v3dDrawProfile(d);
+            document.getElementById('v3d-seek').value = String(Math.round(V3D.t / V3D.T * 1000));
+            const f = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+            document.getElementById('v3d-clock').textContent = `${f(V3D.t)} / ${f(V3D.T)}`;
+        }
+        // 고도 프로필: 바탕은 한 번만 그리고, 진행분만 덧칠한다
+        let v3dProfImg = null;
+        function v3dDrawProfileBase() {
+            const cv = document.getElementById('v3d-prof'), R = V3D.d, dpr = window.devicePixelRatio || 1;
+            const W = cv.clientWidth || 180, H = cv.clientHeight || 40;
+            cv.width = W * dpr; cv.height = H * dpr;
+            const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+            const span = (R.eMax - R.eMin) || 1;
+            c.beginPath(); c.moveTo(0, H);
+            R.pts.forEach(p => c.lineTo(p.d / R.total * W, H - 2 - ((p.ele == null ? R.eMin : p.ele) - R.eMin) / span * (H - 6)));
+            c.lineTo(W, H); c.closePath();
+            c.fillStyle = 'rgba(255,255,255,0.35)'; c.fill();
+            v3dProfImg = { W, H, span };
+        }
+        function v3dDrawProfile(d) {
+            const cv = document.getElementById('v3d-prof'), R = V3D.d;
+            if (!v3dProfImg) return;
+            const { W, H, span } = v3dProfImg, c = cv.getContext('2d');
+            c.clearRect(0, 0, W, H);
+            const path = () => { c.beginPath(); c.moveTo(0, H); R.pts.forEach(p => c.lineTo(p.d / R.total * W, H - 2 - ((p.ele == null ? R.eMin : p.ele) - R.eMin) / span * (H - 6))); c.lineTo(W, H); c.closePath(); };
+            path(); c.fillStyle = 'rgba(255,255,255,0.35)'; c.fill();
+            c.save(); c.beginPath(); c.rect(0, 0, d / R.total * W, H); c.clip();
+            path(); c.fillStyle = 'rgba(250,204,21,0.95)'; c.fill(); c.restore();
+        }
+        function v3dLoop(ts) {
+            if (!V3D.playing) return;
+            const dt = V3D.last ? Math.min(0.1, (ts - V3D.last) / 1000) : 0;
+            V3D.last = ts;
+            v3dApply(V3D.t + dt);
+            if (V3D.t >= V3D.T) { v3dStop(); return; }
+            V3D.raf = requestAnimationFrame(v3dLoop);
+        }
+        function v3dPlay() {
+            if (!V3D.map) return;
+            if (V3D.t >= V3D.T) V3D.t = 0;
+            V3D.playing = true; V3D.last = 0;
+            document.getElementById('v3d-play').textContent = '⏸';
+            cancelAnimationFrame(V3D.raf); V3D.raf = requestAnimationFrame(v3dLoop);
+        }
+        function v3dStop() {
+            V3D.playing = false; cancelAnimationFrame(V3D.raf);
+            const b = document.getElementById('v3d-play'); if (b) b.textContent = '▶';
+        }
+        function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
+        function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
+        function v3dSetLen(v) { V3D.T = Number(v) || 45; v3dApply(Math.min(V3D.t, V3D.T)); }
+        // ===== V3D END =====
+
         // ===== PLANS BEGIN (어디갈까: 앞으로 가고 싶은 산. gpx_plans 테이블, 기록 목록과는 따로 저장) =====
         const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,created_at,updated_at';
         const PLAN_KMH = 4.5, PLAN_UP_MPH = 600; // 예상 이동 시간: 거리 4.5km/h + 오르막 600m/h (휴식 제외)
@@ -3547,6 +3838,9 @@
                     <div class="text-[10px] text-gray-500 leading-snug">ACSM 보행 대사식 기준: 수평 이동 거리와 고도 상승량으로 활동 소모를 계산하고, 지형 계수(Pandolf/Soule-Goldman 지형계수를 참고한 보정)를 곱했습니다. 전체 소모는 활동 소모에 안정시 대사(1 MET = 체중 1kg당 시간당 약 1.05kcal x 체중 x 총 시간)를 더한 값입니다. 상승·하강은 GPS 고도 잡음(앞뒤 15m 평균, ±3m 이내 변화 무시)을 제거한 값이라 위 "상승" 수치와 조금 다를 수 있습니다. 배낭·지형 선택은 '기록 저장' 때 이 경로에 함께 저장됩니다. 오차는 ±20% 안팎의 추정치입니다.</div>
                 </div>
 
+                <div class="border-t border-gray-700 pt-3">
+                    <button onclick="open3D()" class="w-full bg-amber-500 hover:bg-amber-400 text-gray-900 py-2 rounded-lg text-sm font-bold active:scale-95 transition">🎬 3D 경로 영상 (미리보기)</button>
+                </div>
                 ${plan ? '' : `<div class="border-t border-gray-700 pt-3 space-y-2">
                     <div class="text-gray-300 font-bold">나의 기록</div>
                     <label class="block text-xs text-gray-400">물 섭취량 (L)
