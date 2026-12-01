@@ -452,7 +452,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.8';
+        const APP_VERSION = 'v0.6.9';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2274,6 +2274,7 @@
         const V3D_LIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
         const V3D_DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
         const V3D_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        const V3D_KIND = k => k === 'wp' ? { sym: '▲', color: '#ef4444' } : (PLACE_KIND[k] || PLACE_KIND.peak);
         const V3D_INTRO = 4, V3D_OUTRO = 5, V3D_PITCH = 62, V3D_EXAG = 1.4;
         const V3D = { map: null, route: null, d: null, T: 30, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
         let v3dLibP = null;
@@ -2415,6 +2416,15 @@
             V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
             // 지나간 주요 지명(봉우리·고개·대피소): 경로 위 위치(거리)와 함께
             V3D.places = (route._places || []).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
+            // 내가 찍은 웨이포인트도 경로 150m 안이면 붉은 ▲로 함께 띄운다 (같은 이름 지명이 가까이 있으면 웨이포인트를 쓴다)
+            try {
+                const wps = measurePlaces(route.points, (await getAllWaypointsFromDB()).map(w => ({ n: w.name, k: 'wp', e: null, lat: w.lat, lon: w.lon }))).filter(w => w.d <= 150);
+                wps.forEach(w => {
+                    const wd = (route.points[w.i] && route.points[w.i].cumDist) || 0;
+                    V3D.places = V3D.places.filter(p => !(p.n === w.n && Math.abs(p.d - wd) < 300));
+                    V3D.places.push({ n: w.n, k: 'wp', e: route.points[w.i] && route.points[w.i].ele != null ? route.points[w.i].ele : null, lat: w.lat, lon: w.lon, d: wd, el: null });
+                });
+            } catch (e) { /* 웨이포인트 없이 진행 */ }
             V3D.T = Number(document.getElementById('v3d-len').value) || 30;
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
@@ -2450,7 +2460,7 @@
             mkEl.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #facc15;box-shadow:0 0 6px rgba(0,0,0,.7)';
             V3D.marker = new maplibregl.Marker({ element: mkEl, opacityWhenCovered: '1', subpixelPositioning: true }).setLngLat([R.pts[0].lon, R.pts[0].lat]).addTo(map);
             V3D.places.forEach(p => {
-                const K = PLACE_KIND[p.k] || PLACE_KIND.peak, el = document.createElement('div');
+                const K = V3D_KIND(p.k), el = document.createElement('div');
                 el.style.cssText = 'pointer-events:none;white-space:nowrap;font:700 13px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;transition:opacity .4s;opacity:0';
                 el.innerHTML = `<span style="color:${K.color}">${K.sym}</span> `;
                 el.appendChild(document.createTextNode(p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '')));
@@ -2623,7 +2633,7 @@
                     if (a <= 0) return;
                     const pp = map.project([p.lon, p.lat]), x = pp.x * sx, y = pp.y * sy - 6 * k;
                     if (x < -100 || x > W + 100 || y < 0 || y > H + 20) return;
-                    const K = PLACE_KIND[p.k] || PLACE_KIND.peak;
+                    const K = V3D_KIND(p.k);
                     const label = ' ' + p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '');
                     const sw = ctx.measureText(K.sym).width, tw = ctx.measureText(label).width, x0 = x - (sw + tw) / 2;
                     ctx.globalAlpha = a; ctx.shadowColor = '#000'; ctx.shadowBlur = 5 * k;
