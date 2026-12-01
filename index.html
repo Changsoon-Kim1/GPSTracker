@@ -242,6 +242,15 @@
                 <span>📏 <span id="v3d-dist">0 km</span></span><span>⏱ <span id="v3d-time">–</span></span><span>⛰ <span id="v3d-ele">–</span></span>
             </div>
         </div>
+        <div id="v3d-end" class="absolute inset-0 flex items-center justify-center pointer-events-none" style="opacity:0;transition:opacity .2s">
+            <div class="rounded-2xl px-6 py-5 text-white" style="background:rgba(10,15,25,.72);backdrop-filter:blur(3px);min-width:240px;max-width:86%;box-shadow:0 8px 30px rgba(0,0,0,.45)">
+                <div id="v3d-end-title" class="text-xl font-extrabold leading-tight"></div>
+                <div id="v3d-end-date" class="text-xs text-yellow-300 font-bold mt-1"></div>
+                <div class="h-px bg-white/25 my-3"></div>
+                <div id="v3d-end-rows" class="grid gap-y-1.5 gap-x-4 text-sm" style="grid-template-columns:auto 1fr"></div>
+                <div id="v3d-end-peaks" class="text-xs text-gray-200 mt-3"></div>
+            </div>
+        </div>
         <button onclick="close3D()" class="absolute right-3 top-3 w-9 h-9 rounded-full bg-black/50 text-white text-xl leading-none" aria-label="닫기">&times;</button>
         <div class="absolute left-0 right-0 bottom-0 px-3 pt-6 pb-3 bg-gradient-to-t from-black/75 to-transparent">
             <div id="v3d-status" class="text-[11px] text-gray-200 mb-1.5"></div>
@@ -452,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.13';
+        const APP_VERSION = 'v0.6.14';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2533,6 +2542,7 @@
             });
             map.on('sourcedata', (e) => { if (e.sourceId === 'sat' && e.tile) V3D.satOk++; });
             map.once('load', () => {
+                v3dFillCard();
                 v3dApply(0);
                 v3dStatus('지도 조각을 받는 중… (처음엔 10~20초)');
                 map.once('idle', () => { v3dStatus(`위성: ${V3D.satName} · 지형 ×${V3D_EXAG}`); v3dPlay(); });
@@ -2572,6 +2582,40 @@
             V3D.cur = cur;
             v3dHud(st.d, cur);
         }
+        // 마지막 3초 통계 카드
+        const V3D_CARD = 3;
+        function v3dFmtHM(ms) { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }
+        function v3dSummary() {
+            const r = V3D.route, R = V3D.d, rows = [];
+            rows.push(['거리', `${(R.total / 1000).toFixed(1)} km`]);
+            const hasTime = r.points.some(p => p.time);
+            if (hasTime) {
+                const ts = routeTimeStats(r.points);
+                rows.push(['시간', ts.tt ? `${v3dFmtHM(ts.tt)}  (이동 ${v3dFmtHM(ts.mt)})` : '–']);
+            } else if (typeof planEstHours === 'function') {
+                rows.push(['예상 시간', v3dFmtHM(planEstHours(R.total / 1000, r.totalAscent) * 3600000) + ' (휴식 제외)']);
+            }
+            rows.push(['오르막', `↑ ${Math.round(r.totalAscent || 0).toLocaleString()} m   ↓ ${Math.round(r.totalDescent || 0).toLocaleString()} m`]);
+            rows.push(['최고 고도', `${Math.round(R.eMax).toLocaleString()} m`]);
+            const major = (V3D.places || []).filter(p => p.k === 'peak' && V3D.majorPeaks && V3D.majorPeaks.has(p.n)).sort((a, b) => a.d - b.d);
+            const names = [...new Set(major.map(p => p.n))];
+            const others = new Set((V3D.places || []).filter(p => p.k === 'peak' && !names.includes(p.n)).map(p => p.n)).size;
+            const peaks = names.length ? '▲ ' + names.join(' · ') + (others ? `  외 ${others}곳` : '') : '';
+            return { title: document.getElementById('v3d-title').textContent, date: document.getElementById('v3d-sub').textContent, rows, peaks };
+        }
+        function v3dFillCard() {
+            const S = V3D.summary = v3dSummary();
+            document.getElementById('v3d-end-title').textContent = S.title;
+            document.getElementById('v3d-end-date').textContent = S.date;
+            const box = document.getElementById('v3d-end-rows'); box.innerHTML = '';
+            S.rows.forEach(([k, v]) => {
+                const a = document.createElement('div'); a.className = 'text-gray-300'; a.textContent = k;
+                const b = document.createElement('div'); b.className = 'font-bold tabular-nums'; b.textContent = v;
+                box.append(a, b);
+            });
+            const pk = document.getElementById('v3d-end-peaks'); pk.textContent = S.peaks; pk.style.display = S.peaks ? '' : 'none';
+        }
+        const v3dCardAlpha = () => Math.max(0, Math.min(1, (V3D.t - (V3D.T - V3D_CARD)) / 0.5));
         // 지명은 다가갈 때(앞 2.5km) 나타나 지나간 뒤 0.8km까지 보인다. 처음·끝 전체 장면에서는 모두 보인다.
         function v3dPlaceAlpha(p, d) {
             if (V3D.t < V3D_INTRO || V3D.t > V3D.T - V3D_OUTRO) return 1;
@@ -2584,7 +2628,7 @@
         function v3dHud(d, cur) {
             (V3D.places || []).forEach(p => {
                 if (!p.el) return;
-                p.el.style.opacity = String(v3dPlaceAlpha(p, d));
+                p.el.style.opacity = String(v3dPlaceAlpha(p, d) * (1 - v3dCardAlpha()));
                 const near = p.k === 'peak' && V3D.majorPeaks && V3D.majorPeaks.has(p.n) && Math.abs(p.d - d) < 60;
                 p.el.style.fontSize = near ? '17px' : '13px';
                 p.el.style.color = near ? '#fde047' : '#fff';
@@ -2596,7 +2640,9 @@
             document.getElementById('v3d-ele').textContent = cur.ele != null ? Math.round(cur.ele) + ' m' : '–';
             const intro = document.getElementById('v3d-intro');
             intro.style.opacity = V3D.t < V3D_INTRO - 0.8 ? '1' : '0';
-            document.getElementById('v3d-hud').style.opacity = V3D.t < V3D_INTRO - 0.8 ? '0' : '1';
+            const ca = v3dCardAlpha();
+            document.getElementById('v3d-end').style.opacity = String(ca);
+            document.getElementById('v3d-hud').style.opacity = V3D.t < V3D_INTRO - 0.8 ? '0' : String(1 - ca);
             v3dDrawProfile(d);
             document.getElementById('v3d-seek').value = String(Math.round(V3D.t / V3D.T * 1000));
             const f = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -2648,7 +2694,7 @@
         function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
         function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
         function v3dAutoLen(m) { return Math.max(17, Math.min(57, Math.round(9 + 5.2 * Math.sqrt(Math.max(0, m) / 1000)))); }
-        function v3dSetLen(v) { V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) v3dBuildTimeline(); v3dApply(Math.min(V3D.t, V3D.T)); }
+        function v3dSetLen(v) { V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) { v3dBuildTimeline(); v3dFillCard(); } v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
         const V3D_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
         const V3D_REC = { W: 720, H: 1280, FPS: 30 };
@@ -2684,7 +2730,7 @@
                 const ctn = map.getContainer(), sx = W / ctn.clientWidth, sy = H / ctn.clientHeight;
                 ctx.font = `700 ${18 * k}px sans-serif`; ctx.textBaseline = 'bottom';
                 (V3D.places || []).forEach(p => {
-                    const a = v3dPlaceAlpha(p, st.d);
+                    const a = v3dPlaceAlpha(p, st.d) * (1 - v3dCardAlpha());
                     if (a <= 0) return;
                     const pp = map.project([p.lon, p.lat]), x = pp.x * sx, y = pp.y * sy - 6 * k;
                     if (x < -100 || x > W + 100 || y < 0 || y > H + 20) return;
@@ -2719,7 +2765,10 @@
                     ctx.fillStyle = '#facc15'; ctx.fillRect(40 * k, H - 100 * k, tw + 24 * k, 36 * k);
                     ctx.fillStyle = '#111'; ctx.fillText(sub, 52 * k, H - 75 * k);
                 }
+            } else if (v3dCardAlpha() >= 1) {
+                // 통계 카드만 (아래에서 그림)
             } else {
+                ctx.globalAlpha = 1 - v3dCardAlpha();
                 const x = 24 * k, y = 24 * k, pw = 300 * k, ph = 64 * k;
                 ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k, 10 * k) : ctx.rect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k); ctx.fill();
                 const span = (R.eMax - R.eMin) || 1;
@@ -2730,6 +2779,30 @@
                 ctx.font = `700 ${20 * k}px sans-serif`;
                 const txt = `📏 ${document.getElementById('v3d-dist').textContent}   ⏱ ${document.getElementById('v3d-time').textContent}   ⛰ ${document.getElementById('v3d-ele').textContent}`;
                 ctx.fillText(txt, x, y + ph + 30 * k, pw + 120 * k);
+            }
+            ctx.globalAlpha = 1;
+            // 마지막 통계 카드
+            const ca = v3dCardAlpha();
+            if (ca > 0 && V3D.summary) {
+                const S = V3D.summary;
+                ctx.globalAlpha = ca; ctx.shadowBlur = 0;
+                const cw = Math.min(W * 0.86, 560 * k), pad = 28 * k, lh = 34 * k;
+                const ch = pad * 2 + 46 * k + 26 * k + 24 * k + S.rows.length * lh + (S.peaks ? 40 * k : 0);
+                const cx = (W - cw) / 2, cy = (H - ch) / 2;
+                ctx.fillStyle = 'rgba(10,15,25,.72)';
+                ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, cw, ch, 22 * k) : ctx.rect(cx, cy, cw, ch); ctx.fill();
+                let yy = cy + pad + 34 * k;
+                ctx.fillStyle = '#fff'; ctx.font = `800 ${32 * k}px sans-serif`; ctx.fillText(S.title, cx + pad, yy, cw - pad * 2);
+                yy += 30 * k; ctx.fillStyle = '#fde047'; ctx.font = `700 ${18 * k}px sans-serif`; ctx.fillText(S.date, cx + pad, yy);
+                yy += 20 * k; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(cx + pad, yy, cw - pad * 2, 1.5 * k);
+                yy += 12 * k;
+                S.rows.forEach(([kk, v]) => {
+                    yy += lh;
+                    ctx.fillStyle = '#cbd5e1'; ctx.font = `500 ${20 * k}px sans-serif`; ctx.fillText(kk, cx + pad, yy);
+                    ctx.fillStyle = '#fff'; ctx.font = `700 ${22 * k}px sans-serif`; ctx.fillText(v, cx + pad + 130 * k, yy, cw - pad * 2 - 130 * k);
+                });
+                if (S.peaks) { yy += 40 * k; ctx.fillStyle = '#fde68a'; ctx.font = `600 ${18 * k}px sans-serif`; ctx.fillText(S.peaks, cx + pad, yy, cw - pad * 2); }
+                ctx.globalAlpha = 1;
             }
             ctx.restore();
         }
