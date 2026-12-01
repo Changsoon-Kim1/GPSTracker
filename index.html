@@ -242,13 +242,13 @@
                 <span>📏 <span id="v3d-dist">0 km</span></span><span>⏱ <span id="v3d-time">–</span></span><span>⛰ <span id="v3d-ele">–</span></span>
             </div>
         </div>
-        <div id="v3d-end" class="absolute inset-0 flex items-center justify-center pointer-events-none" style="opacity:0;transition:opacity .2s">
-            <div class="rounded-2xl px-6 py-5 text-white" style="background:rgba(10,15,25,.72);backdrop-filter:blur(3px);min-width:240px;max-width:86%;box-shadow:0 8px 30px rgba(0,0,0,.45)">
-                <div id="v3d-end-title" class="text-xl font-extrabold leading-tight"></div>
-                <div id="v3d-end-date" class="text-xs text-yellow-300 font-bold mt-1"></div>
-                <div class="h-px bg-white/25 my-3"></div>
-                <div id="v3d-end-rows" class="grid gap-y-1.5 gap-x-4 text-sm" style="grid-template-columns:auto 1fr"></div>
-                <div id="v3d-end-peaks" class="text-xs text-gray-200 mt-3"></div>
+        <div id="v3d-end" class="absolute right-3 top-14 pointer-events-none" style="opacity:0;transition:opacity .2s;max-width:calc(100% - 230px);min-width:170px">
+            <div class="rounded-xl px-3.5 py-3 text-white" style="background:rgba(10,15,25,.72);backdrop-filter:blur(3px);box-shadow:0 6px 20px rgba(0,0,0,.45)">
+                <div id="v3d-end-title" class="text-sm font-extrabold leading-tight"></div>
+                <div id="v3d-end-date" class="text-[10px] text-yellow-300 font-bold mt-0.5"></div>
+                <div class="h-px bg-white/25 my-2"></div>
+                <div id="v3d-end-rows" class="grid gap-y-1 gap-x-2.5 text-[11px]" style="grid-template-columns:auto 1fr"></div>
+                <div id="v3d-end-peaks" class="text-[10px] text-gray-200 mt-2"></div>
             </div>
         </div>
         <button onclick="close3D()" class="absolute right-3 top-3 w-9 h-9 rounded-full bg-black/50 text-white text-xl leading-none" aria-label="닫기">&times;</button>
@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.19';
+        const APP_VERSION = 'v0.6.20';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2658,7 +2658,7 @@
             intro.style.opacity = V3D.t < V3D_INTRO - 0.8 ? '1' : '0';
             const ca = v3dCardAlpha();
             document.getElementById('v3d-end').style.opacity = String(ca);
-            document.getElementById('v3d-hud').style.opacity = V3D.t < V3D_INTRO - 0.8 ? '0' : String(1 - ca);
+            document.getElementById('v3d-hud').style.opacity = V3D.t < V3D_INTRO - 0.8 ? '0' : '1';
             v3dDrawProfile(d);
             document.getElementById('v3d-seek').value = String(Math.round(V3D.t / V3D.T * 1000));
             const f = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -2781,10 +2781,7 @@
                     ctx.fillStyle = '#facc15'; ctx.fillRect(40 * k, H - 100 * k, tw + 24 * k, 36 * k);
                     ctx.fillStyle = '#111'; ctx.fillText(sub, 52 * k, H - 75 * k);
                 }
-            } else if (v3dCardAlpha() >= 1) {
-                // 통계 카드만 (아래에서 그림)
             } else {
-                ctx.globalAlpha = 1 - v3dCardAlpha();
                 const x = 24 * k, y = 24 * k, pw = 300 * k, ph = 64 * k;
                 ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k, 10 * k) : ctx.rect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k); ctx.fill();
                 const span = (R.eMax - R.eMin) || 1;
@@ -2802,22 +2799,24 @@
             if (ca > 0 && V3D.summary) {
                 const S = V3D.summary;
                 ctx.globalAlpha = ca; ctx.shadowBlur = 0;
-                const cw = Math.min(W * 0.86, 560 * k), pad = 28 * k, lh = 34 * k;
-                const ch = pad * 2 + 46 * k + (S.date ? 30 * k : 0) + 20 * k + S.rows.length * lh + (S.peaks ? 40 * k : 0);
-                const cx = (W - cw) / 2, cy = (H - ch) / 2;
+                // 오른쪽 위, 왼쪽 고도 프로필(약 340px)과 겹치지 않는 폭
+                const pad = 18 * k, lh = 25 * k, lab = 78 * k;
+                const cw = Math.max(250 * k, Math.min(380 * k, W - 384 * k - 24 * k));
+                const ch = pad * 2 + 24 * k + (S.date ? 22 * k : 0) + 14 * k + S.rows.length * lh + (S.peaks ? 28 * k : 0);
+                const cx = W - cw - 24 * k, cy = 24 * k;
                 ctx.fillStyle = 'rgba(10,15,25,.72)';
-                ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, cw, ch, 22 * k) : ctx.rect(cx, cy, cw, ch); ctx.fill();
-                let yy = cy + pad + 34 * k;
-                ctx.fillStyle = '#fff'; ctx.font = `800 ${32 * k}px sans-serif`; ctx.fillText(S.title, cx + pad, yy, cw - pad * 2);
-                if (S.date) { yy += 30 * k; ctx.fillStyle = '#fde047'; ctx.font = `700 ${18 * k}px sans-serif`; ctx.fillText(S.date, cx + pad, yy); }
-                yy += 20 * k; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(cx + pad, yy, cw - pad * 2, 1.5 * k);
-                yy += 12 * k;
+                ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, cw, ch, 14 * k) : ctx.rect(cx, cy, cw, ch); ctx.fill();
+                let yy = cy + pad + 20 * k;
+                ctx.fillStyle = '#fff'; ctx.font = `800 ${22 * k}px sans-serif`; ctx.fillText(S.title, cx + pad, yy, cw - pad * 2);
+                if (S.date) { yy += 22 * k; ctx.fillStyle = '#fde047'; ctx.font = `700 ${14 * k}px sans-serif`; ctx.fillText(S.date, cx + pad, yy); }
+                yy += 12 * k; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(cx + pad, yy, cw - pad * 2, 1.2 * k);
+                yy += 2 * k;
                 S.rows.forEach(([kk, v]) => {
                     yy += lh;
-                    ctx.fillStyle = '#cbd5e1'; ctx.font = `500 ${20 * k}px sans-serif`; ctx.fillText(kk, cx + pad, yy);
-                    ctx.fillStyle = '#fff'; ctx.font = `700 ${22 * k}px sans-serif`; ctx.fillText(v, cx + pad + 130 * k, yy, cw - pad * 2 - 130 * k);
+                    ctx.fillStyle = '#cbd5e1'; ctx.font = `500 ${15 * k}px sans-serif`; ctx.fillText(kk, cx + pad, yy);
+                    ctx.fillStyle = '#fff'; ctx.font = `700 ${16 * k}px sans-serif`; ctx.fillText(v, cx + pad + lab, yy, cw - pad * 2 - lab);
                 });
-                if (S.peaks) { yy += 40 * k; ctx.fillStyle = '#fde68a'; ctx.font = `600 ${18 * k}px sans-serif`; ctx.fillText(S.peaks, cx + pad, yy, cw - pad * 2); }
+                if (S.peaks) { yy += 28 * k; ctx.fillStyle = '#fde68a'; ctx.font = `600 ${14 * k}px sans-serif`; ctx.fillText(S.peaks, cx + pad, yy, cw - pad * 2); }
                 ctx.globalAlpha = 1;
             }
             ctx.restore();
