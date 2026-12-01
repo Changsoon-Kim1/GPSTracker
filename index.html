@@ -230,7 +230,7 @@
 
     <!-- 3D 경로 영상 (미리보기) -->
     <div id="v3d-modal" class="hidden fixed inset-0 z-[3500] bg-black select-none">
-        <div id="v3d-map" class="absolute inset-0"></div>
+        <div id="v3d-map" style="position:absolute;left:0;top:0;right:0;bottom:0;width:100%;height:100%"></div>
         <div id="v3d-intro" class="absolute left-4 right-4 bottom-28 transition-opacity duration-700 pointer-events-none">
             <div id="v3d-title" class="text-white text-2xl font-extrabold leading-tight" style="text-shadow:0 2px 8px rgba(0,0,0,.8)"></div>
             <div id="v3d-sub" class="inline-block mt-2 bg-yellow-400 text-black text-xs font-bold px-2 py-1 rounded-sm"></div>
@@ -447,7 +447,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.0';
+        const APP_VERSION = 'v0.6.1';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
