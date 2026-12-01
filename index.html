@@ -452,7 +452,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.9';
+        const APP_VERSION = 'v0.7.0';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -1110,19 +1110,19 @@
         }
 
         // ---- 지명: 받은 칸과 지명을 이 기기에도 모아 둔다 ----
-        async function pcacheLoad() { const c = await lcGet('places'); return c && c.items ? c : { cells: [], items: [] }; }
+        async function pcacheLoad() { const c = await lcGet('places'); return c && c.items && c.v === PLACE_SCHEMA_V ? c : { cells: [], items: (c && c.items) || [], v: PLACE_SCHEMA_V }; }
         async function pcacheAdd(items, cells) {
             if ((!items || !items.length) && (!cells || !cells.length)) return;
             const c = await pcacheLoad();
             const byKey = new Map(c.items.map(it => [it.key, it]));
             (items || []).forEach(it => { if (it && it.key) byKey.set(it.key, { key: it.key, n: it.n, k: it.k, e: it.e, lat: it.lat, lon: it.lon }); });
             const cs = new Set(c.cells); (cells || []).forEach(k => cs.add(k));
-            await lcSet('places', { cells: [...cs], items: [...byKey.values()] });
+            await lcSet('places', { cells: [...cs], items: [...byKey.values()], v: PLACE_SCHEMA_V });
         }
         async function pcacheRemoveCells(cells) {
             const c = await pcacheLoad(), rm = new Set(cells);
             const inCell = it => rm.has(Math.floor(it.lat / CELL_LAT) + '_' + Math.floor(it.lon / CELL_LON));
-            await lcSet('places', { cells: c.cells.filter(k => !rm.has(k)), items: c.items.filter(it => !inCell(it)) });
+            await lcSet('places', { cells: c.cells.filter(k => !rm.has(k)), items: c.items.filter(it => !inCell(it)), v: PLACE_SCHEMA_V });
         }
         // ===== LOCAL CACHE END =====
 
@@ -1729,7 +1729,8 @@
             peak:    { sym: '▲', color: '#fbbf24', name: '봉우리' },
             pass:    { sym: '◆', color: '#34d399', name: '고개' },
             hut:     { sym: '⌂', color: '#60a5fa', name: '대피소' },
-            shelter: { sym: '⌂', color: '#93c5fd', name: '쉼터' }
+            shelter: { sym: '⌂', color: '#93c5fd', name: '쉼터' },
+            waterfall: { sym: '≋', color: '#38bdf8', name: '폭포' }
         };
         const PLACE_ICON_MIN_ZOOM = 13, PLACE_LABEL_MIN_ZOOM = 13;
         const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
@@ -1741,12 +1742,15 @@
             if (tags.natural === 'saddle' || tags.mountain_pass === 'yes') return 'pass';
             if (tags.tourism === 'alpine_hut' || tags.tourism === 'wilderness_hut') return 'hut';
             if (tags.amenity === 'shelter') return 'shelter';
+            if (tags.waterway === 'waterfall' || tags.natural === 'waterfall') return 'waterfall';
             return null;
         }
         // ---- 지명 공용 저장소 (gpx_places + gpx_place_cells) ----
         // 지명은 경로마다 따로 받지 않고 한 저장소에 모은다. 지역을 약 1.1km 격자 칸으로 나눠, 이미 받은 칸은 다시 묻지 않는다.
         // 그래서 같은 지역을 지나는 다른 경로는 서버(Overpass)에 묻지 않고 바로 지명이 나온다.
         const CELL_LAT = 0.01, CELL_LON = 0.0125, PLACE_BUF_M = 520;
+        // 받는 지명 종류가 바뀐 때(폭포 추가). 이보다 먼저 받은 칸은 한 번 더 받아 새 종류를 채운다.
+        const PLACE_SCHEMA_TS = Date.parse('2026-12-01T07:40:00Z'), PLACE_SCHEMA_V = 2;
         function cellBounds(k) { const [a, b] = k.split('_').map(Number); return { s: a * CELL_LAT, n: (a + 1) * CELL_LAT, w: b * CELL_LON, e: (b + 1) * CELL_LON }; }
         // 경로에서 PLACE_BUF_M 안에 걸치는 칸들 (경로 순서)
         function routeCells(pts) {
@@ -1768,7 +1772,7 @@
             const have = new Set();
             for (let i = 0; i < keys.length; i += 150) {
                 const part = keys.slice(i, i + 150).map((k) => `"${k}"`).join(',');
-                const r = await sbFetch(`gpx_place_cells?select=cell&cell=in.(${part})`);
+                const r = await sbFetch(`gpx_place_cells?select=cell&cell=in.(${part})&fetched_at=gte.${PLACE_SCHEMA_TS}`);
                 (await r.json()).forEach((row) => have.add(row.cell));
             }
             return have;
@@ -1798,6 +1802,7 @@
                 `nwr["mountain_pass"="yes"]["name"](${bb});` +
                 `nwr["tourism"~"^(alpine_hut|wilderness_hut)$"]["name"](${bb});` +
                 `nwr["amenity"="shelter"]["name"]["shelter_type"!~"public_transport"](${bb});` +
+                `nwr["waterway"="waterfall"]["name"](${bb});` +
                 `);out center tags;`;
             const errs = [];
             const one = async (url) => {
@@ -2386,6 +2391,41 @@
         function v3dMix(a, b, f) {
             return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
         }
+        // 봉우리를 지날 때 잠깐(0.4초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
+        const V3D_HOLD = 0.4, V3D_RAMP = 0.35;
+        function v3dBuildTimeline() {
+            const R = V3D.d, M = V3D.T - V3D_INTRO - V3D_OUTRO;
+            let stops = (V3D.places || []).filter(p => p.k === 'peak' && p.d > 50 && p.d < R.total - 50).map(p => p.d).sort((a, b) => a - b);
+            stops = stops.filter((d, i) => i === 0 || d - stops[i - 1] > 150);
+            // 멈춤이 너무 많으면 전체 시간의 25%까지만 쓴다
+            const maxStops = Math.floor(M * 0.25 / (V3D_HOLD + V3D_RAMP));
+            if (stops.length > maxStops) { const step = stops.length / maxStops; stops = Array.from({ length: maxStops }, (_, i) => stops[Math.floor(i * step)]); }
+            const moveT = M - stops.length * V3D_HOLD;
+            const knots = [0].concat(stops, [R.total]);
+            const segs = []; let t0 = 0;
+            for (let i = 0; i < knots.length - 1; i++) {
+                const L = knots[i + 1] - knots[i], Ts = moveT * L / (R.total || 1);
+                segs.push({ t0, Ts, d0: knots[i], L, rampIn: i > 0, rampOut: i < knots.length - 2 });
+                t0 += Ts + (i < knots.length - 2 ? V3D_HOLD : 0);
+            }
+            V3D.tl = { M, segs, stops };
+        }
+        function v3dDistAt(tm, M) {
+            const R = V3D.d, tl = V3D.tl;
+            if (!tl || Math.abs(tl.M - M) > 1e-6) return R.total * tm / M;
+            for (const g of tl.segs) {
+                if (tm > g.t0 + g.Ts + V3D_HOLD && g !== tl.segs[tl.segs.length - 1]) continue;
+                const tau = Math.max(0, Math.min(g.Ts, tm - g.t0));
+                const ri = g.rampIn ? Math.min(V3D_RAMP, g.Ts / 2) : 0, ro = g.rampOut ? Math.min(V3D_RAMP, g.Ts / 2) : 0;
+                const v = g.L / Math.max(1e-6, g.Ts - (ri + ro) / 2);
+                let s;
+                if (tau < ri) s = v * tau * tau / (2 * ri);
+                else if (tau > g.Ts - ro) s = g.L - v * (g.Ts - tau) * (g.Ts - tau) / (2 * ro);
+                else s = v * (ri / 2 + (tau - ri));
+                return g.d0 + Math.max(0, Math.min(g.L, s));
+            }
+            return R.total;
+        }
         // 시간 t(초) → 카메라와 진행 거리
         function v3dStateAt(t) {
             const R = V3D.d, T = V3D.T, M = T - V3D_INTRO - V3D_OUTRO;
@@ -2394,7 +2434,7 @@
                 return { cam: v3dMix(v3dOverviewCam(R, 0, 35), v3dFollowCam(R, 0), f), d: 0 };
             }
             if (t < V3D_INTRO + M) {
-                const d = R.total * (t - V3D_INTRO) / M;
+                const d = v3dDistAt(t - V3D_INTRO, M);
                 return { cam: v3dFollowCam(R, d), d };
             }
             const f = v3dEase(Math.min(1, (t - V3D_INTRO - M) / V3D_OUTRO));
@@ -2425,6 +2465,7 @@
                     V3D.places.push({ n: w.n, k: 'wp', e: route.points[w.i] && route.points[w.i].ele != null ? route.points[w.i].ele : null, lat: w.lat, lon: w.lon, d: wd, el: null });
                 });
             } catch (e) { /* 웨이포인트 없이 진행 */ }
+            v3dBuildTimeline();
             V3D.T = Number(document.getElementById('v3d-len').value) || 30;
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
@@ -2534,7 +2575,13 @@
             return 1;
         }
         function v3dHud(d, cur) {
-            (V3D.places || []).forEach(p => { if (p.el) p.el.style.opacity = String(v3dPlaceAlpha(p, d)); });
+            (V3D.places || []).forEach(p => {
+                if (!p.el) return;
+                p.el.style.opacity = String(v3dPlaceAlpha(p, d));
+                const near = p.k === 'peak' && Math.abs(p.d - d) < 60;
+                p.el.style.fontSize = near ? '17px' : '13px';
+                p.el.style.color = near ? '#fde047' : '#fff';
+            });
             const R = V3D.d;
             document.getElementById('v3d-dist').textContent = (d / 1000).toFixed(1) + ' km';
             const el = (R.t0 && cur.time) ? Math.max(0, cur.time - R.t0) : null;
@@ -2593,7 +2640,7 @@
         }
         function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
         function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
-        function v3dSetLen(v) { V3D.T = Number(v) || 30; v3dApply(Math.min(V3D.t, V3D.T)); }
+        function v3dSetLen(v) { V3D.T = Number(v) || 30; if (V3D.d) v3dBuildTimeline(); v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
         const V3D_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
         const V3D_REC = { W: 720, H: 1280, FPS: 30 };
@@ -2633,12 +2680,13 @@
                     if (a <= 0) return;
                     const pp = map.project([p.lon, p.lat]), x = pp.x * sx, y = pp.y * sy - 6 * k;
                     if (x < -100 || x > W + 100 || y < 0 || y > H + 20) return;
-                    const K = V3D_KIND(p.k);
+                    const K = V3D_KIND(p.k), near = p.k === 'peak' && Math.abs(p.d - st.d) < 60;
+                    ctx.font = `700 ${(near ? 24 : 18) * k}px sans-serif`;
                     const label = ' ' + p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '');
                     const sw = ctx.measureText(K.sym).width, tw = ctx.measureText(label).width, x0 = x - (sw + tw) / 2;
                     ctx.globalAlpha = a; ctx.shadowColor = '#000'; ctx.shadowBlur = 5 * k;
                     ctx.fillStyle = K.color; ctx.fillText(K.sym, x0, y);
-                    ctx.fillStyle = '#fff'; ctx.fillText(label, x0 + sw, y);
+                    ctx.fillStyle = near ? '#fde047' : '#fff'; ctx.fillText(label, x0 + sw, y);
                     ctx.globalAlpha = 1; ctx.shadowBlur = 0;
                 });
                 ctx.textBaseline = 'alphabetic';
@@ -4427,8 +4475,8 @@
           let photoFiles = {};   // pid -> File (블로그용 내보내기에서 원본을 그대로 쓰기 위해 보관)
           let albumRoute = null; // 앨범을 만드는 경로(열려 있던 경로)
           let albumPlaces = [];  // 주요 지명 [{n, k, e, lat, lon, t}] (PLACES, 경로 위 가장 가까운 점 기준)
-          const PLACE_SYM = { peak: '▲', pass: '◆', hut: '⌂', shelter: '⌂', wp: '▲' };
-          const PLACE_COL = { peak: '#b45309', pass: '#047857', hut: '#1d4ed8', shelter: '#2563eb', wp: '#dc2626' };
+          const PLACE_SYM = { peak: '▲', pass: '◆', hut: '⌂', shelter: '⌂', waterfall: '≋', wp: '▲' };
+          const PLACE_COL = { peak: '#b45309', pass: '#047857', hut: '#1d4ed8', shelter: '#2563eb', waterfall: '#0284c7', wp: '#dc2626' };
           // 장면 위치에서 150m 안의 가장 가까운 지명. 내가 직접 추가한 웨이포인트(own)가 있으면 그쪽을 먼저 쓴다.
           function nearPlace(loc) {
             let best = null, bd = 0.15, own = null, od = 0.15;
