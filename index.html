@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.16';
+        const APP_VERSION = 'v0.6.17';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2400,8 +2400,8 @@
         function v3dMix(a, b, f) {
             return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
         }
-        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.4초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
-        const V3D_HOLD = 0.4, V3D_RAMP = 0.35;
+        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.2초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
+        const V3D_HOLD = 0.2, V3D_RAMP = 0.35;
         function v3dBuildTimeline() {
             const R = V3D.d, M = V3D.T - V3D_INTRO - V3D_OUTRO;
             // 봉우리 높이(없으면 그 지점 경로 고도)로 높은 순 3곳. 같은 봉우리가 두 번 나오면 한 번만.
@@ -2484,7 +2484,7 @@
             V3D.T = lenSel.value === 'auto' ? V3D.autoT : (Number(lenSel.value) || V3D.autoT);
             v3dBuildTimeline(); // 길이(T)가 정해진 뒤에 만들어야 멈춤이 맞는다
             v3dDrawProfileBase();
-            document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
+            document.getElementById('v3d-title').textContent = v3dSafeTitle(route, v3dPrepare ? (route.points.find(p => p.time) || {}).time : null);
             document.getElementById('v3d-sub').textContent = v3dDateText(V3D.d.t0);
             const R = V3D.d;
             const map = new maplibregl.Map({
@@ -2556,6 +2556,17 @@
             V3D.satErr = 0; V3D.satOk = 0;
         }
         function v3dStatus(t) { const el = document.getElementById('v3d-status'); if (el) el.textContent = t; }
+        // 영상에 쓰는 제목: "2026-11-07 설악산"처럼 날짜와 산 이름만 (경로 이름의 동행자 이름 등은 넣지 않는다)
+        function v3dSafeTitle(route, t0) {
+            const name = String(route.name || '').replace(/\.gpx$/i, '');
+            let date = '';
+            const m = /(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(name);
+            if (m) date = `${m[1]}-${m[2]}-${m[3]}`;
+            else if (t0) { const d = new Date(t0); date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+            const words = name.replace(/(20\d{2})[-_.]?\d{2}[-_.]?\d{2}/, ' ').split(/[\s_\-.,()]+/).filter(w => /[가-힣]/.test(w));
+            const mtn = words.find(w => /(산|봉|오름|악)$/.test(w)) || words.find(w => /[가-힣]{2,}/.test(w) && !/^\d/.test(w)) || '';
+            return [date, mtn].filter(Boolean).join(' ') || '산행';
+        }
         function v3dDateText(t) {
             if (!t) return '';
             const d = new Date(t);
@@ -2601,12 +2612,12 @@
             const names = [...new Set(major.map(p => p.n))];
             const others = new Set((V3D.places || []).filter(p => p.k === 'peak' && !names.includes(p.n)).map(p => p.n)).size;
             const peaks = names.length ? '▲ ' + names.join(' · ') + (others ? `  외 ${others}곳` : '') : '';
-            return { title: document.getElementById('v3d-title').textContent, date: document.getElementById('v3d-sub').textContent, rows, peaks };
+            return { title: document.getElementById('v3d-title').textContent, date: '', rows, peaks };
         }
         function v3dFillCard() {
             const S = V3D.summary = v3dSummary();
             document.getElementById('v3d-end-title').textContent = S.title;
-            document.getElementById('v3d-end-date').textContent = S.date;
+            document.getElementById('v3d-end-date').textContent = S.date; document.getElementById('v3d-end-date').style.display = S.date ? '' : 'none';
             const box = document.getElementById('v3d-end-rows'); box.innerHTML = '';
             S.rows.forEach(([k, v]) => {
                 const a = document.createElement('div'); a.className = 'text-gray-300'; a.textContent = k;
@@ -2787,13 +2798,13 @@
                 const S = V3D.summary;
                 ctx.globalAlpha = ca; ctx.shadowBlur = 0;
                 const cw = Math.min(W * 0.86, 560 * k), pad = 28 * k, lh = 34 * k;
-                const ch = pad * 2 + 46 * k + 26 * k + 24 * k + S.rows.length * lh + (S.peaks ? 40 * k : 0);
+                const ch = pad * 2 + 46 * k + (S.date ? 30 * k : 0) + 20 * k + S.rows.length * lh + (S.peaks ? 40 * k : 0);
                 const cx = (W - cw) / 2, cy = (H - ch) / 2;
                 ctx.fillStyle = 'rgba(10,15,25,.72)';
                 ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, cw, ch, 22 * k) : ctx.rect(cx, cy, cw, ch); ctx.fill();
                 let yy = cy + pad + 34 * k;
                 ctx.fillStyle = '#fff'; ctx.font = `800 ${32 * k}px sans-serif`; ctx.fillText(S.title, cx + pad, yy, cw - pad * 2);
-                yy += 30 * k; ctx.fillStyle = '#fde047'; ctx.font = `700 ${18 * k}px sans-serif`; ctx.fillText(S.date, cx + pad, yy);
+                if (S.date) { yy += 30 * k; ctx.fillStyle = '#fde047'; ctx.font = `700 ${18 * k}px sans-serif`; ctx.fillText(S.date, cx + pad, yy); }
                 yy += 20 * k; ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(cx + pad, yy, cw - pad * 2, 1.5 * k);
                 yy += 12 * k;
                 S.rows.forEach(([kk, v]) => {
