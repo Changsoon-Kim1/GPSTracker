@@ -418,7 +418,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.5.1';
+        const APP_VERSION = 'v0.5.2';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -426,6 +426,9 @@
         // 기본은 OpenStreetMap 공식 지도. 공식 서버가 접속을 차단(403)하면 자동으로 대체 서버로 바꾼다.
         // (OSM 공식 타일 서버는 웹 주소(Referer)가 없는 요청 - 로컬 파일로 연 HTML 등 - 을 차단할 수 있다.)
         // 오른쪽 '지도' 버튼으로 직접 바꿀 수도 있다. API 키가 필요한 지도(CARTO 등)는 쓰지 않는다.
+        // 브이월드(국토교통부) 인증키: https://changsoon-kim1.github.io 에서만 동작하도록 등록된 키 (공개돼도 다른 주소에서는 쓸 수 없음)
+        const VWORLD_KEY = 'B5C73A21-7CE5-48A6-B61D-3EC9809F5584';
+        const VWORLD_URL = (layer, ext) => `https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/${layer}/{z}/{y}/{x}.${ext}`;
         const BASEMAPS = [
             { key: 'osm', name: 'OpenStreetMap', fallback: 'osmde',
               url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -438,7 +441,13 @@
               opts: { subdomains: 'abc', maxNativeZoom: 17, maxZoom: 19, attribution: 'Map data: © OpenStreetMap contributors, SRTM | Map style: © OpenTopoMap (CC-BY-SA)' } },
             { key: 'sat', name: '위성 (Esri)',
               url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-              opts: { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community' } }
+              opts: { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community' } },
+            { key: 'vsat', name: '위성 (브이월드)', fallback: 'sat',
+              url: VWORLD_URL('Satellite', 'jpeg'),
+              opts: { minZoom: 6, maxNativeZoom: 19, maxZoom: 19, attribution: '© 브이월드(국토교통부)' } },
+            { key: 'vhyb', name: '위성+지명 (브이월드)', fallback: 'sat',
+              url: VWORLD_URL('Satellite', 'jpeg'), overlay: VWORLD_URL('Hybrid', 'png'),
+              opts: { minZoom: 6, maxNativeZoom: 19, maxZoom: 19, attribution: '© 브이월드(국토교통부)' } }
         ];
         let baseLayer = null, baseIdx = 0, tileOk = 0, tileErr = 0, tileWarned = false;
 
@@ -448,11 +457,13 @@
             baseIdx = idx;
             const b = BASEMAPS[idx];
             tileOk = 0; tileErr = 0; tileWarned = false;
-            baseLayer = L.tileLayer(b.url, Object.assign({}, b.opts));
-            baseLayer.on('tileload', () => { tileOk++; });
-            baseLayer.on('tileerror', () => {
+            const main = L.tileLayer(b.url, Object.assign({}, b.opts));
+            // 위성+지명처럼 위에 글씨 층을 하나 더 얹는 지도
+            baseLayer = b.overlay ? L.layerGroup([main, L.tileLayer(b.overlay, Object.assign({}, b.opts, { attribution: '' }))]) : main;
+            main.on('tileload', () => { tileOk++; });
+            main.on('tileerror', () => {
                 tileErr++;
-                if (tileOk === 0 && tileErr >= 6 && !tileWarned) {
+                if (tileOk === 0 && tileErr >= 3 && !tileWarned) {
                     tileWarned = true;
                     const fbIdx = b.fallback ? BASEMAPS.findIndex(x => x.key === b.fallback) : -1;
                     if (fbIdx >= 0) {
@@ -464,7 +475,7 @@
                 }
             });
             baseLayer.addTo(map);
-            baseLayer.bringToBack();
+            if (b.overlay) baseLayer.eachLayer(l => l.setZIndex(l === main ? 0 : 1)); else baseLayer.bringToBack();
             if (persist !== false) { try { localStorage.setItem('gpx_basemap', b.key); } catch (e) {} }
             if (announce) showToast('지도: ' + b.name);
         }
