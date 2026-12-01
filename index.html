@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.18';
+        const APP_VERSION = 'v0.6.19';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2289,7 +2289,7 @@
         const V3D_DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
         const V3D_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
         const V3D_KIND = k => k === 'wp' ? { sym: '▲', color: '#ef4444' } : (PLACE_KIND[k] || PLACE_KIND.peak);
-        const V3D_INTRO = 4, V3D_OUTRO = 5, V3D_PITCH = 62, V3D_EXAG = 1.4;
+        const V3D_INTRO = 2.8, V3D_OUTRO = 3.5, V3D_PITCH = 62, V3D_EXAG = 1.4;
         const V3D = { map: null, route: null, d: null, T: 35, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
         let v3dLibP = null;
         function v3dLoadLib() {
@@ -2599,7 +2599,7 @@
             v3dHud(st.d, cur);
         }
         // 마지막 3초 통계 카드
-        const V3D_CARD = 3;
+        const V3D_CARD = 2.5;
         function v3dFmtHM(ms) { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }
         function v3dSummary() {
             const r = V3D.route, R = V3D.d, rows = [];
