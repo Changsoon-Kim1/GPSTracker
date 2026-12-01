@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지명 출처 비교 (OSM vs 브이월드)</title>
+<style>
+  :root { --bg: #0f172a; --fg: #e5e7eb; --muted: #94a3b8; --card: #111827; --line: #334155; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  input, button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button { background: #0e7490; border-color: #0e7490; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 4px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .both { color: #86efac; } .vw { color: #fcd34d; } .osm { color: #93c5fd; }
+  #log { white-space: pre-wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .sum { margin-top: 10px; padding: 10px; background: var(--card); border-radius: 10px; }
+</style>
+</head>
+<body>
+<h1>지명 출처 비교 (OSM vs 브이월드)</h1>
+<div class="muted">GPX Tracker에 로그인된 상태(같은 기기·같은 브라우저)에서 여세요. 경로 주변 지명을 OSM(내 지명 저장소)과 브이월드 검색 API로 각각 찾아 비교합니다.</div>
+<div class="row">
+  <input id="q" value="공룡능선" style="flex:1;min-width:140px" aria-label="경로 이름 검색어">
+  <input id="buf" value="300" style="width:70px" aria-label="경로에서 거리(m)"> m 안
+  <button id="go">비교</button>
+  <button id="copy" style="background:#374151;border-color:#374151">결과 복사</button>
+</div>
+<div id="log"></div>
+<div id="sum" class="sum" hidden></div>
+<table id="tbl" hidden><thead><tr><th>구분</th><th>이름 (OSM)</th><th>이름 (브이월드)</th><th>종류</th><th>경로까지</th><th>두 위치 차이</th></tr></thead><tbody></tbody></table>
+<script>
+const VWORLD_KEY = 'B5C73A21-7CE5-48A6-B61D-3EC9809F5584';
+const KEYWORDS = ['봉', '령', '재', '고개', '대피소', '산장', '암', '바위', '폭포', '골', '능선', '삼거리', '탐방지원센터', '사'];
+const $ = id => document.getElementById(id);
+const log = t => { $('log').textContent += t + '\n'; };
+let RESULT = null;
+
+function getCfg() { try { return JSON.parse(localStorage.getItem('gpx_supabase_cfg')); } catch (e) { return null; } }
+function getSes() { try { return JSON.parse(localStorage.getItem('gpx_supabase_session')); } catch (e) { return null; } }
+async function sb(path) {
+  const c = getCfg(), s = getSes();
+  if (!c || !s) throw new Error('GPX Tracker 로그인 정보가 없습니다. 같은 브라우저에서 GPX Tracker에 먼저 로그인해 주세요.');
+  const r = await fetch(`${c.url}/rest/v1/${path}`, { headers: { apikey: c.anonKey, Authorization: 'Bearer ' + s.access_token } });
+  if (!r.ok) throw new Error('서버 오류 ' + r.status + ' (GPX Tracker를 한 번 열어 로그인을 새로 고친 뒤 다시 해 보세요)');
+  return r.json();
+}
+async function decodePoints(p) {
+  if (p.startsWith('j:')) return JSON.parse(p.slice(2));
+  const bin = atob(p.slice(2)), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+const M = 111320;
+function distToRoute(pts, lat, lon) {
+  const k = Math.cos(lat * Math.PI / 180); let best = Infinity, bi = 0;
+  for (let i = 0; i < pts.length; i += 2) { const dy = (pts[i].lat - lat) * M, dx = (pts[i].lon - lon) * M * k, d = dx * dx + dy * dy; if (d < best) { best = d; bi = i; } }
+  return { d: Math.sqrt(best), i: bi };
+}
+const dist = (a, b) => Math.hypot((a.lat - b.lat) * M, (a.lon - b.lon) * M * Math.cos(a.lat * Math.PI / 180));
+// 이름 정리: 띄어쓰기·괄호·높이 표기 제거, 같은 뜻 말 통일
+function norm(n) {
+  return String(n || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[0-9.]+\s*m\b/gi, '').replace(/\s+/g, '')
+    .replace(/산장$/, '대피소').replace(/(탐방지원센터|탐방안내소)$/, '탐방센터').trim();
+}
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// 브이월드 검색 API (JSONP: 브라우저 주소 제한 키라 이 페이지 주소에서만 동작)
+function vworldSearch(query, bbox, page) {
+  return new Promise((res, rej) => {
+    const cb = 'vw_cb_' + Math.random().toString(36).slice(2);
+    const sc = document.createElement('script');
+    const tm = setTimeout(() => { cleanup(); rej(new Error('응답 없음')); }, 15000);
+    const cleanup = () => { clearTimeout(tm); delete window[cb]; sc.remove(); };
+    window[cb] = (j) => { cleanup(); res(j); };
+    const p = new URLSearchParams({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', bbox: bbox.join(','), size: '100', page: String(page || 1), query, type: 'place', format: 'json', errorformat: 'json', key: VWORLD_KEY, callback: cb });
+    sc.src = 'https://api.vworld.kr/req/search?' + p.toString();
+    sc.onerror = () => { cleanup(); rej(new Error('요청 실패')); };
+    document.head.appendChild(sc);
+  });
+}
+async function run() {
+  $('log').textContent = ''; $('sum').hidden = true; $('tbl').hidden = true; RESULT = null;
+  const BUF = Number($('buf').value) || 300;
+  log('경로 찾는 중…');
+  const rows = await sb(`gpx_tracks?name=ilike.*${encodeURIComponent($('q').value.trim())}*&select=id,name,points&order=id.desc&limit=1`);
+  if (!rows.length) throw new Error('경로를 찾지 못했습니다');
+  const pts = await decodePoints(rows[0].points);
+  log(`경로: ${rows[0].name} (점 ${pts.length}개)`);
+  let s = 90, w = 180, n = -90, e = -180;
+  pts.forEach(p => { s = Math.min(s, p.lat); n = Math.max(n, p.lat); w = Math.min(w, p.lon); e = Math.max(e, p.lon); });
+  const m = 0.006, bbox = [w - m, s - m, e + m, n + m];
+  // OSM: 내 지명 저장소
+  log('OSM(내 지명 저장소) 조회…');
+  const osmRaw = await sb(`gpx_places?select=name,kind,ele,lat,lon&lat=gte.${bbox[1]}&lat=lte.${bbox[3]}&lon=gte.${bbox[0]}&lon=lte.${bbox[2]}&limit=2000`);
+  const osm = osmRaw.map(x => ({ n: x.name, k: x.kind, e: x.ele, lat: +x.lat, lon: +x.lon })).map(x => Object.assign(x, { r: distToRoute(pts, x.lat, x.lon).d })).filter(x => x.r <= BUF);
+  log(`OSM: 경로 ${BUF}m 안 ${osm.length}곳`);
+  // 브이월드
+  const vwMap = new Map(); let vwErr = '';
+  for (const kw of KEYWORDS) {
+    try {
+      const j = await vworldSearch(kw, bbox, 1);
+      const r = j && j.response;
+      if (!r) { vwErr = '응답 형식 이상'; continue; }
+      if (r.status === 'ERROR') { vwErr = (r.error && (r.error.text || r.error.code)) || 'ERROR'; log(`브이월드 "${kw}": 오류 ${vwErr}`); continue; }
+      const items = (r.result && r.result.items) || [];
+      log(`브이월드 "${kw}": ${r.status} ${items.length}건 (전체 ${r.record ? r.record.total : '?'})`);
+      items.forEach(it => {
+        const lat = +(it.point && it.point.y), lon = +(it.point && it.point.x);
+        if (!isFinite(lat) || !isFinite(lon)) return;
+        const key = it.id || (it.title + lat.toFixed(5) + lon.toFixed(5));
+        if (!vwMap.has(key)) vwMap.set(key, { n: it.title, cat: it.category || '', lat, lon });
+      });
+    } catch (err) { vwErr = err.message; log(`브이월드 "${kw}": ${err.message}`); }
+  }
+  const vw = [...vwMap.values()].map(x => Object.assign(x, { r: distToRoute(pts, x.lat, x.lon).d })).filter(x => x.r <= BUF);
+  log(`브이월드: 경로 ${BUF}m 안 ${vw.length}곳`);
+  // 짝짓기
+  const used = new Set(), rowsOut = [];
+  osm.forEach(o => {
+    let best = null, bd = Infinity;
+    vw.forEach((v, vi) => {
+      if (used.has(vi)) return;
+      const d = dist(o, v), a = norm(o.n), b = norm(v.n);
+      const same = (a === b && d <= 300) || (a && b && lev(a, b) <= 1 && Math.max(a.length, b.length) >= 3 && d <= 100);
+      if (same && d < bd) { bd = d; best = vi; }
+    });
+    if (best != null) { used.add(best); rowsOut.push({ c: 'both', o, v: vw[best], gap: Math.round(bd) }); }
+    else rowsOut.push({ c: 'osm', o });
+  });
+  vw.forEach((v, vi) => { if (!used.has(vi)) rowsOut.push({ c: 'vw', v }); });
+  rowsOut.sort((a, b) => (a.o || a.v).r - (b.o || b.v).r);
+  const tb = $('tbl').querySelector('tbody'); tb.innerHTML = '';
+  const label = { both: '둘 다', osm: 'OSM만', vw: '브이월드만' };
+  rowsOut.forEach(x => {
+    const tr = document.createElement('tr');
+    [label[x.c], x.o ? x.o.n + (x.o.e != null ? ` (${Math.round(x.o.e)}m)` : '') : '', x.v ? x.v.n : '', x.o ? x.o.k : (x.v.cat || ''), Math.round((x.o || x.v).r) + ' m', x.gap != null ? x.gap + ' m' : '']
+      .forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i === 0) td.className = x.c; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  const cnt = c => rowsOut.filter(x => x.c === c).length;
+  $('sum').hidden = false;
+  $('sum').textContent = `경로 ${BUF}m 안 — 둘 다: ${cnt('both')}곳 · OSM만: ${cnt('osm')}곳 · 브이월드만: ${cnt('vw')}곳` + (vwErr ? ` (브이월드 오류: ${vwErr})` : '');
+  $('tbl').hidden = false;
+  RESULT = { route: rows[0].name, buf: BUF, summary: $('sum').textContent, rows: rowsOut.map(x => ({ c: x.c, osm: x.o && { n: x.o.n, k: x.o.k, e: x.o.e, r: Math.round(x.o.r) }, vw: x.v && { n: x.v.n, cat: x.v.cat, r: Math.round(x.v.r) }, gap: x.gap })), log: $('log').textContent };
+}
+$('go').onclick = () => run().catch(e => log('오류: ' + e.message));
+$('copy').onclick = async () => {
+  if (!RESULT) { log('먼저 비교를 실행하세요'); return; }
+  const t = JSON.stringify(RESULT);
+  try { await navigator.clipboard.writeText(t); log('결과를 복사했습니다. 대화창에 붙여 넣어 주세요.'); }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); log('결과를 복사했습니다.'); }
+};
+</script>
+</body>
+</html>
