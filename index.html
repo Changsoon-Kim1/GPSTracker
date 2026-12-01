@@ -448,7 +448,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.3';
+        const APP_VERSION = 'v0.6.4';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2290,7 +2290,7 @@
             src.forEach((p, i) => { if (!pts.length || i === src.length - 1 || (p.cumDist || 0) - pts[pts.length - 1].d >= 10) pts.push({ lat: p.lat, lon: p.lon, d: p.cumDist || 0, ele: p.ele, time: p.time }); });
             const total = pts[pts.length - 1].d;
             // 카메라 방향: 앞뒤 넓은 구간(약 경로의 10%)의 진행 방향을 평균해, 지그재그에도 크게 돌지 않게
-            const W = Math.max(600, Math.min(2500, total * 0.1));
+            const W = Math.max(800, Math.min(4000, total * 0.16));
             const N = 800, bears = [];
             const toXY = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return [(b.lon - a.lon) * k, b.lat - a.lat]; };
             for (let s = 0; s <= N; s++) {
@@ -2304,8 +2304,13 @@
                 bears.push(Math.atan2(vx, vy) * 180 / Math.PI);
             }
             for (let i = 1; i < bears.length; i++) { while (bears[i] - bears[i - 1] > 180) bears[i] -= 360; while (bears[i] - bears[i - 1] < -180) bears[i] += 360; }
+            // 한 번 더 이동평균 (방향이 천천히 돌게)
+            for (let pass = 0; pass < 2; pass++) {
+                const b0 = bears.slice();
+                for (let i = 0; i <= N; i++) { let t = 0, ws = 0; for (let j = -15; j <= 15; j++) { const k = Math.max(0, Math.min(N, i + j)), w = 16 - Math.abs(j); t += b0[k] * w; ws += w; } bears[i] = t / ws; }
+            }
             // 카메라 중심: 현재 위치 그대로가 아니라 앞뒤 구간 평균 위치 → 지그재그 길에서 화면이 좌우로 흔들리지 않는다 (점은 중심 근처에서 움직임)
-            const Wc = Math.max(150, Math.min(500, total * 0.02));
+            const Wc = Math.max(250, Math.min(900, total * 0.035));
             const ctr = [];
             for (let s2 = 0; s2 <= N; s2++) {
                 const d = total * s2 / N;
@@ -2323,6 +2328,11 @@
                 const a = v3dPosAt(pts, d - 400), b = v3dPosAt(pts, d + 400);
                 const g = (a.ele != null && b.ele != null) ? (b.ele - a.ele) / Math.max(1, b.d - a.d) : 0;
                 pitch.push(58 - 16 * Math.max(0, Math.min(1, -g / 0.18)));
+            }
+            // 중심도 한 번 더 이동평균
+            for (let pass = 0; pass < 2; pass++) {
+                const c0 = ctr.map(c => c.slice());
+                for (let i = 0; i <= N; i++) { let a = 0, b = 0, ws = 0; for (let j = -10; j <= 10; j++) { const k = Math.max(0, Math.min(N, i + j)), w = 11 - Math.abs(j); a += c0[k][0] * w; b += c0[k][1] * w; ws += w; } ctr[i] = [a / ws, b / ws]; }
             }
             const pitchS = pitch.map((_, i) => { let t = 0, ws = 0; for (let j = -10; j <= 10; j++) { const k = Math.max(0, Math.min(N, i + j)); const w = 11 - Math.abs(j); t += pitch[k] * w; ws += w; } return t / ws; });
             let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
@@ -2392,6 +2402,8 @@
             v3dStop();
             if (V3D.map) { V3D.map.remove(); V3D.map = null; V3D.marker = null; }
             V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
+            // 지나간 주요 지명(봉우리·고개·대피소): 경로 위 위치(거리)와 함께
+            V3D.places = (route._places || []).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
             V3D.T = Number(document.getElementById('v3d-len').value) || 45;
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
@@ -2425,6 +2437,14 @@
             const mkEl = document.createElement('div');
             mkEl.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #facc15;box-shadow:0 0 6px rgba(0,0,0,.7)';
             V3D.marker = new maplibregl.Marker({ element: mkEl, opacityWhenCovered: '1' }).setLngLat([R.pts[0].lon, R.pts[0].lat]).addTo(map);
+            V3D.places.forEach(p => {
+                const K = PLACE_KIND[p.k] || PLACE_KIND.peak, el = document.createElement('div');
+                el.style.cssText = 'pointer-events:none;white-space:nowrap;font:700 13px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;transition:opacity .4s;opacity:0';
+                el.innerHTML = `<span style="color:${K.color}">${K.sym}</span> `;
+                el.appendChild(document.createTextNode(p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '')));
+                p.el = el;
+                new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4], opacityWhenCovered: '1' }).setLngLat([p.lon, p.lat]).addTo(map);
+            });
             V3D.map = map; V3D.satName = '브이월드'; document.getElementById('v3d-sat').value = 'vworld';
             map.on('error', (e) => {
                 // 브이월드 위성이 3D 엔진에서 안 되면(접근 제한 등) Esri 위성으로 바꾼다
@@ -2477,7 +2497,17 @@
             V3D.cur = cur;
             v3dHud(st.d, cur);
         }
+        // 지명은 다가갈 때(앞 2.5km) 나타나 지나간 뒤 0.8km까지 보인다. 처음·끝 전체 장면에서는 모두 보인다.
+        function v3dPlaceAlpha(p, d) {
+            if (V3D.t < V3D_INTRO || V3D.t > V3D.T - V3D_OUTRO) return 1;
+            const ahead = p.d - d;
+            if (ahead > 2500 || ahead < -800) return 0;
+            if (ahead > 2000) return (2500 - ahead) / 500;
+            if (ahead < -500) return (800 + ahead) / 300;
+            return 1;
+        }
         function v3dHud(d, cur) {
+            (V3D.places || []).forEach(p => { if (p.el) p.el.style.opacity = String(v3dPlaceAlpha(p, d)); });
             const R = V3D.d;
             document.getElementById('v3d-dist').textContent = (d / 1000).toFixed(1) + ' km';
             const el = (R.t0 && cur.time) ? Math.max(0, cur.time - R.t0) : null;
@@ -2566,6 +2596,25 @@
             const st = v3dStateAt(V3D.t), cur = v3dPosAt(R.pts, st.d);
             const k = H / 720;
             ctx.save();
+            // 지명
+            {
+                const ctn = map.getContainer(), sx = W / ctn.clientWidth, sy = H / ctn.clientHeight;
+                ctx.font = `700 ${18 * k}px sans-serif`; ctx.textBaseline = 'bottom';
+                (V3D.places || []).forEach(p => {
+                    const a = v3dPlaceAlpha(p, st.d);
+                    if (a <= 0) return;
+                    const pp = map.project([p.lon, p.lat]), x = pp.x * sx, y = pp.y * sy - 6 * k;
+                    if (x < -100 || x > W + 100 || y < 0 || y > H + 20) return;
+                    const K = PLACE_KIND[p.k] || PLACE_KIND.peak;
+                    const label = ' ' + p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '');
+                    const sw = ctx.measureText(K.sym).width, tw = ctx.measureText(label).width, x0 = x - (sw + tw) / 2;
+                    ctx.globalAlpha = a; ctx.shadowColor = '#000'; ctx.shadowBlur = 5 * k;
+                    ctx.fillStyle = K.color; ctx.fillText(K.sym, x0, y);
+                    ctx.fillStyle = '#fff'; ctx.fillText(label, x0 + sw, y);
+                    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+                });
+                ctx.textBaseline = 'alphabetic';
+            }
             // 현재 위치 점: 산에 가려져도 보이게 맨 위에 그린다
             if (st.d > 0 || V3D.t >= V3D_INTRO - 0.8) {
                 const ctn = map.getContainer(), sx = W / ctn.clientWidth, sy = H / ctn.clientHeight;
