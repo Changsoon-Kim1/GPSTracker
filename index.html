@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.17';
+        const APP_VERSION = 'v0.6.18';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2564,7 +2564,11 @@
             if (m) date = `${m[1]}-${m[2]}-${m[3]}`;
             else if (t0) { const d = new Date(t0); date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
             const words = name.replace(/(20\d{2})[-_.]?\d{2}[-_.]?\d{2}/, ' ').split(/[\s_\-.,()]+/).filter(w => /[가-힣]/.test(w));
-            const mtn = words.find(w => /(산|봉|오름|악)$/.test(w)) || words.find(w => /[가-힣]{2,}/.test(w) && !/^\d/.test(w)) || '';
+            let mi = words.findIndex(w => /(산|봉|오름|악)$/.test(w));
+            if (mi < 0) mi = words.findIndex(w => /[가-힣]{2,}/.test(w) && !/^\d/.test(w));
+            let mtn = mi >= 0 ? words[mi] : '';
+            // "올레길 21코스"처럼 바로 뒤의 코스 번호는 함께 쓴다
+            if (mi >= 0 && /^\d+(-\d+)?(코스|구간)$/.test(words[mi + 1] || '')) mtn += ' ' + words[mi + 1];
             return [date, mtn].filter(Boolean).join(' ') || '산행';
         }
         function v3dDateText(t) {
