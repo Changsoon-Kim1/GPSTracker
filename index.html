@@ -448,7 +448,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.4';
+        const APP_VERSION = 'v0.6.5';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2289,6 +2289,13 @@
             const pts = [];
             src.forEach((p, i) => { if (!pts.length || i === src.length - 1 || (p.cumDist || 0) - pts[pts.length - 1].d >= 10) pts.push({ lat: p.lat, lon: p.lon, d: p.cumDist || 0, ele: p.ele, time: p.time }); });
             const total = pts[pts.length - 1].d;
+            // GPS 잔떨림 제거: 점·선은 앞뒤 약 30m를 평균한 위치로 그린다 (현재 위치 점이 부르르 떨지 않게)
+            const raw = pts.map(p => ({ lat: p.lat, lon: p.lon }));
+            for (let i = 0; i < pts.length; i++) {
+                let la = 0, lo = 0, ws = 0;
+                for (let j = -3; j <= 3; j++) { const q = raw[Math.max(0, Math.min(raw.length - 1, i + j))], w = 4 - Math.abs(j); la += q.lat * w; lo += q.lon * w; ws += w; }
+                pts[i].lat = la / ws; pts[i].lon = lo / ws;
+            }
             // 카메라 방향: 앞뒤 넓은 구간(약 경로의 10%)의 진행 방향을 평균해, 지그재그에도 크게 돌지 않게
             const W = Math.max(800, Math.min(4000, total * 0.16));
             const N = 800, bears = [];
@@ -2421,9 +2428,9 @@
                         cur: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Point', coordinates: [R.pts[0].lon, R.pts[0].lat] } } }
                     },
                     layers: [
-                        { id: 'bg', type: 'background', paint: { 'background-color': '#9fb7cf' } },
-                        { id: 'sat', type: 'raster', source: 'sat' },
-                        { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-opacity': 0.45 } },
+                        { id: 'bg', type: 'background', paint: { 'background-color': '#2d3a27' } },
+                        { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } },
+                        { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fef3c7', 'line-width': 3.5, 'line-opacity': 0.75 } },
                         { id: 'trail-casing', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#713f12', 'line-width': 7, 'line-opacity': 0.6 } },
                         { id: 'trail', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#facc15', 'line-width': 4 } },
                         { id: 'cur', type: 'circle', source: 'cur', paint: { 'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': '#facc15', 'circle-stroke-width': 3, 'circle-opacity': 0, 'circle-stroke-opacity': 0 } }
@@ -2431,12 +2438,12 @@
                     terrain: { source: 'dem', exaggeration: V3D_EXAG },
                     sky: { 'sky-color': '#7fb0e8', 'horizon-color': '#d8e6f3', 'fog-color': '#d8e6f3', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 }
                 },
-                maxPitch: 75, preserveDrawingBuffer: true, fadeDuration: 0
+                maxPitch: 75, preserveDrawingBuffer: true, fadeDuration: 0, maxTileCacheSize: 600
             });
             // 현재 위치 점은 산에 가려지지 않게 지도 위에 따로 얹는다
             const mkEl = document.createElement('div');
             mkEl.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #facc15;box-shadow:0 0 6px rgba(0,0,0,.7)';
-            V3D.marker = new maplibregl.Marker({ element: mkEl, opacityWhenCovered: '1' }).setLngLat([R.pts[0].lon, R.pts[0].lat]).addTo(map);
+            V3D.marker = new maplibregl.Marker({ element: mkEl, opacityWhenCovered: '1', subpixelPositioning: true }).setLngLat([R.pts[0].lon, R.pts[0].lat]).addTo(map);
             V3D.places.forEach(p => {
                 const K = PLACE_KIND[p.k] || PLACE_KIND.peak, el = document.createElement('div');
                 el.style.cssText = 'pointer-events:none;white-space:nowrap;font:700 13px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;transition:opacity .4s;opacity:0';
@@ -2686,7 +2693,7 @@
                     if (v3dRecCancel) throw new Error('중지했습니다');
                     if (encErr) throw encErr;
                     v3dApply(i / FPS);
-                    await v3dWaitIdle(V3D.map, 4000);
+                    await v3dWaitIdle(V3D.map, 12000);
                     v3dComposite(ctx, W, H);
                     const frame = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
                     enc.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
