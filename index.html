@@ -2563,7 +2563,8 @@
             const m = /(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(name);
             if (m) date = `${m[1]}-${m[2]}-${m[3]}`;
             else if (t0) { const d = new Date(t0); date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
-            const words = name.replace(/(20\d{2})[-_.]?\d{2}[-_.]?\d{2}/, ' ').split(/[\s_\-.,()]+/).filter(w => /[가-힣]/.test(w));
+            const words = name.replace(/(20\d{2})[-_.]?\d{2}[-_.]?\d{2}/, ' ').replace(/(\d)-(\d)/g, '$1~$2')
+                .split(/[\s_\-.,()·]+/).filter(w => /[가-힣]/.test(w)).map(w => w.replace(/~/g, '-'));
             let mi = words.findIndex(w => /(산|봉|오름|악)$/.test(w));
             if (mi < 0) mi = words.findIndex(w => /[가-힣]{2,}/.test(w) && !/^\d/.test(w));
             let mtn = mi >= 0 ? words[mi] : '';
