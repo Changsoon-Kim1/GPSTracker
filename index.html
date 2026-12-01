@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.15';
+        const APP_VERSION = 'v0.6.16';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2423,8 +2423,8 @@
             V3D.tl = { M, segs, stops };
         }
         function v3dDistAt(tm, M) {
-            const R = V3D.d, tl = V3D.tl;
-            if (!tl || Math.abs(tl.M - M) > 1e-6) return R.total * tm / M;
+            const R = V3D.d; let tl = V3D.tl;
+            if (!tl || Math.abs(tl.M - M) > 1e-6) { v3dBuildTimeline(); tl = V3D.tl; }
             for (const g of tl.segs) {
                 if (tm > g.t0 + g.Ts + V3D_HOLD && g !== tl.segs[tl.segs.length - 1]) continue;
                 const tau = Math.max(0, Math.min(g.Ts, tm - g.t0));
@@ -2477,12 +2477,12 @@
                     V3D.places.push({ n: w.n, k: 'wp', e: route.points[w.i] && route.points[w.i].ele != null ? route.points[w.i].ele : null, lat: w.lat, lon: w.lon, d: wd, el: null });
                 });
             } catch (e) { /* 웨이포인트 없이 진행 */ }
-            v3dBuildTimeline();
             // 영상 길이: '자동'이면 거리에 맞춘다 (공룡능선 약 20km → 32초, 5km → 약 21초, 17~57초)
             const lenSel = document.getElementById('v3d-len');
             V3D.autoT = v3dAutoLen(V3D.d.total);
             lenSel.options[0].textContent = `자동 ${V3D.autoT}초`;
             V3D.T = lenSel.value === 'auto' ? V3D.autoT : (Number(lenSel.value) || V3D.autoT);
+            v3dBuildTimeline(); // 길이(T)가 정해진 뒤에 만들어야 멈춤이 맞는다
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = (route.name || '').replace(/\.gpx$/i, '');
             document.getElementById('v3d-sub').textContent = v3dDateText(V3D.d.t0);
