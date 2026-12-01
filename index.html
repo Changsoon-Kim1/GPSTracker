@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.21';
+        const APP_VERSION = 'v0.6.22';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2545,7 +2545,7 @@
                 v3dFillCard();
                 v3dApply(0);
                 v3dStatus('지도 조각을 받는 중… (처음엔 10~20초)');
-                map.once('idle', () => { v3dStatus(`위성: ${V3D.satName} · 지형 ×${V3D_EXAG}`); v3dPlay(); });
+                map.once('idle', () => { if (v3dRecording) return; v3dStatus(`위성: ${V3D.satName} · 지형 ×${V3D_EXAG}`); v3dPlay(); });
             });
         }
         function v3dSetSat(k) {
@@ -2689,7 +2689,7 @@
             path(); c.fillStyle = 'rgba(250,204,21,0.95)'; c.fill(); c.restore();
         }
         function v3dLoop(ts) {
-            if (!V3D.playing) return;
+            if (!V3D.playing || v3dRecording) return;
             const dt = V3D.last ? Math.min(0.1, (ts - V3D.last) / 1000) : 0;
             V3D.last = ts;
             v3dApply(V3D.t + dt);
@@ -2697,7 +2697,7 @@
             V3D.raf = requestAnimationFrame(v3dLoop);
         }
         function v3dPlay() {
-            if (!V3D.map) return;
+            if (!V3D.map || v3dRecording) return; // 영상 저장 중에는 미리보기 재생을 하지 않는다
             if (V3D.t >= V3D.T) V3D.t = 0;
             V3D.playing = true; V3D.last = 0;
             document.getElementById('v3d-play').textContent = '⏸';
@@ -2707,8 +2707,8 @@
             V3D.playing = false; cancelAnimationFrame(V3D.raf);
             const b = document.getElementById('v3d-play'); if (b) b.textContent = '▶';
         }
-        function v3dToggle() { if (V3D.playing) v3dStop(); else v3dPlay(); }
-        function v3dSeek(v) { v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
+        function v3dToggle() { if (v3dRecording) return; if (V3D.playing) v3dStop(); else v3dPlay(); }
+        function v3dSeek(v) { if (v3dRecording) return; v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
         function v3dAutoLen(m) { return Math.max(17, Math.min(57, Math.round(9 + 5.2 * Math.sqrt(Math.max(0, m) / 1000)))); }
         function v3dSetLen(v) { V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) { v3dBuildTimeline(); v3dFillCard(); } v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
@@ -2839,6 +2839,7 @@
             if (!config) { v3dStatus('이 기기에서는 MP4(H.264) 영상을 만들 수 없습니다'); return; }
             v3dStop();
             v3dRecording = true; v3dRecCancel = false;
+            ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
             btn.textContent = '■'; btn.classList.add('bg-red-600');
             // 지도를 영상 크기(기본 720×1280, 9:16)로 그리고, 화면에는 줄여서 보여 준다
             const box = document.getElementById('v3d-map'), modal = document.getElementById('v3d-modal');
@@ -2867,7 +2868,7 @@
                     enc.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
                     frame.close();
                     while (enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 5));
-                    if (i % 5 === 0) {
+                    {
                         const el = (Date.now() - started) / 1000, left = i ? el / i * (total - i) : 0;
                         v3dStatus(`영상 만드는 중 ${Math.round(i / total * 100)}% (${i}/${total}장, 남은 시간 약 ${Math.ceil(left / 60)}분) — 화면을 끄지 마세요`);
                     }
@@ -2889,6 +2890,7 @@
                 Object.assign(box.style, { width: '100%', height: '100%', right: '0', bottom: '0', transform: '' });
                 if (V3D.map) { if (oldRatio && V3D.map.setPixelRatio) V3D.map.setPixelRatio(oldRatio); V3D.map.resize(); }
                 v3dRecording = false;
+                ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
                 btn.textContent = '💾'; btn.classList.remove('bg-red-600');
                 if (!ok) v3dApply(V3D.t);
             }
