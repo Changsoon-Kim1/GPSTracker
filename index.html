@@ -461,7 +461,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.14';
+        const APP_VERSION = 'v0.6.15';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -2400,8 +2400,8 @@
         function v3dMix(a, b, f) {
             return { center: [v3dLerp(a.center[0], b.center[0], f), v3dLerp(a.center[1], b.center[1], f)], zoom: v3dLerp(a.zoom, b.zoom, f), pitch: v3dLerp(a.pitch, b.pitch, f), bearing: v3dLerpAng(a.bearing, b.bearing, f) };
         }
-        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.25초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
-        const V3D_HOLD = 0.25, V3D_RAMP = 0.35;
+        // 주요 봉우리(가장 높은 3곳)를 지날 때 잠깐(0.4초) 부드럽게 멈춘다: 멈춤 앞뒤로 0.35초씩 감속·가속
+        const V3D_HOLD = 0.4, V3D_RAMP = 0.35;
         function v3dBuildTimeline() {
             const R = V3D.d, M = V3D.T - V3D_INTRO - V3D_OUTRO;
             // 봉우리 높이(없으면 그 지점 경로 고도)로 높은 순 3곳. 같은 봉우리가 두 번 나오면 한 번만.
