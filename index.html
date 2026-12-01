@@ -214,6 +214,13 @@
                 <button onclick="if (confirm('로그아웃할까요?')) logout()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg font-medium transition">로그아웃</button>
                 <input type="file" id="restore-file-input" accept=".json" class="hidden" onchange="restoreLibraryData(event)">
             </div>
+            <div class="flex items-center justify-between gap-2 px-5 py-1.5 bg-gray-800 border-b border-gray-800 text-[11px]">
+                <span id="cache-status-text" class="text-gray-400 leading-snug"></span>
+                <span class="flex gap-1.5 shrink-0">
+                    <button id="cache-sync-btn" onclick="manualSync()" class="bg-gray-700 hover:bg-gray-600 text-gray-100 px-2 py-1 rounded" title="다른 기기에서 바꾼 내용을 지금 받아 온다">서버와 맞추기</button>
+                    <button id="cache-prefetch-btn" onclick="prefetchAllRoutes()" class="bg-gray-700 hover:bg-gray-600 text-gray-100 px-2 py-1 rounded" title="모든 경로를 이 기기에 미리 받아 둔다">전체 저장</button>
+                </span>
+            </div>
             <div id="library-list-content" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
         </div>
     </div>
@@ -411,7 +418,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.4.3';
+        const APP_VERSION = 'v0.5.0';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -741,7 +748,7 @@
 
         // =====================================================================
         //  서버(Supabase) 단일 DB
-        //  * 이 기기에는 데이터를 저장하지 않는다. 경로/웨이포인트/나의 기록은 모두 서버에 있다.
+        //  * 원본은 모두 서버에 있다. 이 기기에는 빠르게 열기 위한 캐시만 둔다 (LOCAL CACHE 참고).
         //  * 로그인 정보(토큰)만 이 기기에 보관한다. 비밀번호는 저장하지 않는다.
         //  * 경로 목록은 가벼운 정보(이름, 거리, 요약선)만 불러오고, 점 데이터는 경로를 열 때 받는다.
         // =====================================================================
@@ -871,8 +878,67 @@
         }
 
         // ---- 경로 ----
-        async function getAllRoutesFromDB(force) {
-            if (routesCache && !force) return routesCache;
+
+        // ===== LOCAL CACHE BEGIN (이 기기 브라우저 IndexedDB에 서버 데이터를 저장해 두고 바로 보여 준다) =====
+        // * 경로 목록·웨이포인트: 하루 1번(LC_CHECK_MS) 뒤에서 서버와 비교한다. 라이브러리의 "서버와 맞추기"로 바로 비교할 수도 있다.
+        // * 경로 점 데이터·요약선: 만료 없음. 목록의 수정 시각(updated_at)이 바뀐 경로만 다시 받는다.
+        // * 이 기기에서 저장·수정·삭제하면 서버 저장이 끝난 뒤 캐시도 바로 고친다.
+        // * 서버가 느리거나 응답이 없으면 저장된 데이터로 보여 준다. 로그아웃하거나 다른 계정이면 비운다.
+        const LC_DB = 'gpx_cache', LC_STORE = 'kv';
+        const LC_CHECK_MS = 24 * 3600 * 1000;
+        let lcDbP = null;
+        function lcDb() {
+            if (!lcDbP) lcDbP = new Promise((res, rej) => {
+                if (!window.indexedDB) { rej(new Error('IndexedDB 미지원')); return; }
+                const rq = indexedDB.open(LC_DB, 1);
+                rq.onupgradeneeded = () => rq.result.createObjectStore(LC_STORE);
+                rq.onsuccess = () => res(rq.result);
+                rq.onerror = () => { lcDbP = null; rej(rq.error); };
+            });
+            return lcDbP;
+        }
+        const lcReq = rq => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+        async function lcGet(k) { try { const db = await lcDb(); return await lcReq(db.transaction(LC_STORE).objectStore(LC_STORE).get(k)); } catch (e) { return undefined; } }
+        async function lcSet(k, v) { try { const db = await lcDb(); await lcReq(db.transaction(LC_STORE, 'readwrite').objectStore(LC_STORE).put(v, k)); } catch (e) { /* 캐시는 없어도 동작 */ } }
+        async function lcDel(k) { try { const db = await lcDb(); await lcReq(db.transaction(LC_STORE, 'readwrite').objectStore(LC_STORE).delete(k)); } catch (e) {} }
+        async function lcKeys() { try { const db = await lcDb(); return await lcReq(db.transaction(LC_STORE).objectStore(LC_STORE).getAllKeys()); } catch (e) { return []; } }
+        async function lcClear() { try { const db = await lcDb(); await lcReq(db.transaction(LC_STORE, 'readwrite').objectStore(LC_STORE).clear()); } catch (e) {} }
+        // 다른 계정으로 로그인했으면 이전 캐시를 비운다
+        async function lcEnsureUser() {
+            const ses = getSession(), uid = ses && ses.user_id;
+            if (!uid) return;
+            const c = await lcGet('uid');
+            if (c !== uid) { await lcClear(); await lcSet('uid', uid); }
+        }
+        let lcStaleAt = 0;
+        function lcNoteStale() {
+            if (Date.now() - lcStaleAt > 60000) showToast('서버 응답이 없어 이 기기에 저장된 데이터로 표시합니다');
+            lcStaleAt = Date.now();
+            updateCacheStatus();
+        }
+        function lcFmtTime(t) {
+            if (!t) return '아직 없음';
+            const d = new Date(t), now = new Date();
+            const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            if (d.toDateString() === now.toDateString()) return '오늘 ' + hm;
+            const y = new Date(now); y.setDate(now.getDate() - 1);
+            if (d.toDateString() === y.toDateString()) return '어제 ' + hm;
+            return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+        }
+        // 라이브러리 위쪽 "이 기기 저장" 줄
+        async function updateCacheStatus() {
+            const el = document.getElementById('cache-status-text');
+            if (!el) return;
+            const c = await lcGet('routes');
+            const keys = await lcKeys();
+            const ids = new Set(((c && c.list) || []).map(r => 'route:' + r.id));
+            const saved = keys.filter(k => ids.has(k)).length;
+            const total = c && c.list ? c.list.length : 0;
+            el.textContent = `이 기기 저장: 경로 ${saved}/${total} · 마지막 확인 ${lcFmtTime(c && c.checkedAt)}` + (Date.now() - lcStaleAt < 120000 ? ' · ⚠ 서버 응답 없음' : '');
+        }
+
+        // ---- 경로 목록 ----
+        async function fetchRouteList() {
             const out = [], PAGE = 500;
             for (let off = 0; ; off += PAGE) {
                 const res = await sbFetch(`gpx_tracks?select=${ROUTE_LIST_COLS}&order=id.desc&limit=${PAGE}&offset=${off}`);
@@ -881,13 +947,146 @@
                 if (rows.length < PAGE) break;
             }
             routesCache = out;
+            await lcSet('routes', { list: out, checkedAt: Date.now() });
+            // 서버에서 사라진 경로의 캐시는 지운다
+            const alive = new Set(out.map(r => String(r.id)));
+            (await lcKeys()).forEach(k => { const m = /^(route|ov):(\d+)$/.exec(k); if (m && !alive.has(m[2])) lcDel(k); });
             return out;
+        }
+        const routeSig = list => (list || []).map(r => r.id + ':' + r.updatedAt).join(',');
+        // 목록에서 경로 1개 정보만 고친다 (이 기기에서 저장·수정했을 때)
+        async function lcUpsertListMeta(meta) {
+            const c = await lcGet('routes');
+            const put = (list) => { const i = list.findIndex(r => r.id === meta.id); if (i >= 0) list[i] = meta; else list.unshift(meta); };
+            if (routesCache) put(routesCache);
+            if (c && c.list) {
+                if (routesCache) c.list = routesCache; else put(c.list);
+                await lcSet('routes', c);
+            }
+        }
+        async function lcRemoveListMeta(id) {
+            if (routesCache) routesCache = routesCache.filter(r => r.id !== id);
+            const c = await lcGet('routes');
+            if (c && c.list) { c.list = c.list.filter(r => r.id !== id); await lcSet('routes', c); }
+            await lcDel('route:' + id); await lcDel('ov:' + id);
+            overviewCache.delete(id);
+        }
+        // 서버와 비교: 목록·웨이포인트·어디갈까. manual=true 면 오류를 그대로 알린다.
+        let lcSyncP = null;
+        function lcSync(manual) {
+            if (lcSyncP) return lcSyncP;
+            lcSyncP = (async () => {
+                const before = routeSig(routesCache || ((await lcGet('routes')) || {}).list);
+                const wBefore = JSON.stringify(((await lcGet('wps')) || {}).list || null);
+                let changed = 0;
+                try {
+                    const list = await fetchRouteList();
+                    const oldMap = new Map(before ? before.split(',').map(s => s.split(':')) : []);
+                    changed = list.filter(r => oldMap.get(String(r.id)) !== String(r.updatedAt)).length + Math.max(0, oldMap.size - list.length);
+                    const wps = await getAllWaypointsFromDB(true);
+                    if (JSON.stringify(wps) !== wBefore) loadAndRenderAllWaypoints();
+                    try { await getPlans(true); } catch (e) { if (manual) throw e; }
+                } catch (e) {
+                    if (manual) throw e;
+                    return null;
+                }
+                if (routeSig(routesCache) !== before) onRouteListChanged();
+                // 열려 있는 경로가 다른 기기에서 바뀌었으면 다시 연다
+                if (currentRouteData && currentRouteData.id && !isShowAllMode) {
+                    const m = routesCache.find(r => r.id === currentRouteData.id);
+                    if (m && currentRouteData.updatedAt && m.updatedAt !== currentRouteData.updatedAt) openRouteById(m.id);
+                }
+                return changed;
+            })().finally(() => { lcSyncP = null; updateCacheStatus(); });
+            return lcSyncP;
+        }
+        async function lcDailySync() {
+            const c = await lcGet('routes');
+            if (c && c.checkedAt && Date.now() - c.checkedAt < LC_CHECK_MS) return;
+            lcSync(false);
+        }
+        function onRouteListChanged() {
+            const modal = document.getElementById('library-modal');
+            if (modal && !modal.classList.contains('hidden') && !document.getElementById('library-search').value && routesCache) renderLibraryList(routesCache);
+        }
+        async function manualSync() {
+            const btn = document.getElementById('cache-sync-btn');
+            if (btn) { btn.disabled = true; btn.textContent = '확인 중…'; }
+            try {
+                const n = await lcSync(true);
+                showToast(n ? `서버와 맞췄습니다 (바뀐 경로 ${n}개)` : '서버와 맞췄습니다 (바뀐 것 없음)');
+                if (routesCache) renderLibraryList(routesCache);
+            } catch (e) { showToast('서버와 맞추지 못했습니다: ' + e.message); }
+            finally { if (btn) { btn.disabled = false; btn.textContent = '서버와 맞추기'; } }
+        }
+        // 모든 경로 점 데이터를 미리 이 기기에 받아 둔다 (서버가 느리거나 인터넷이 약할 때 대비)
+        let prefetchBusy = false;
+        async function prefetchAllRoutes() {
+            if (prefetchBusy) return;
+            prefetchBusy = true;
+            const btn = document.getElementById('cache-prefetch-btn');
+            try {
+                const list = await getAllRoutesFromDB();
+                const need = [];
+                for (const r of list) { const c = await lcGet('route:' + r.id); if (!c || c.u !== r.updatedAt) need.push(r.id); }
+                if (!need.length) { showToast('모든 경로가 이미 이 기기에 저장되어 있습니다'); }
+                for (let i = 0; i < need.length; i += 4) {
+                    if (btn) btn.textContent = `저장 중 ${Math.min(i + 4, need.length)}/${need.length}`;
+                    const res = await sbFetch(`gpx_tracks?id=in.(${need.slice(i, i + 4).join(',')})&select=${ROUTE_LIST_COLS},points`);
+                    for (const row of await res.json()) {
+                        const meta = rowToListRoute(row);
+                        await lcSet('route:' + meta.id, { u: meta.updatedAt, meta, p: row.points });
+                    }
+                    updateCacheStatus();
+                }
+                await fillOverviews(list);
+                if (need.length) showToast(`경로 ${need.length}개를 이 기기에 저장했습니다`);
+            } catch (e) { showToast('저장 중 오류: ' + e.message + ' (다시 누르면 이어서 받습니다)'); }
+            finally { prefetchBusy = false; if (btn) btn.textContent = '전체 저장'; updateCacheStatus(); }
+        }
+
+        // ---- 지명: 받은 칸과 지명을 이 기기에도 모아 둔다 ----
+        async function pcacheLoad() { const c = await lcGet('places'); return c && c.items ? c : { cells: [], items: [] }; }
+        async function pcacheAdd(items, cells) {
+            if ((!items || !items.length) && (!cells || !cells.length)) return;
+            const c = await pcacheLoad();
+            const byKey = new Map(c.items.map(it => [it.key, it]));
+            (items || []).forEach(it => { if (it && it.key) byKey.set(it.key, { key: it.key, n: it.n, k: it.k, e: it.e, lat: it.lat, lon: it.lon }); });
+            const cs = new Set(c.cells); (cells || []).forEach(k => cs.add(k));
+            await lcSet('places', { cells: [...cs], items: [...byKey.values()] });
+        }
+        async function pcacheRemoveCells(cells) {
+            const c = await pcacheLoad(), rm = new Set(cells);
+            const inCell = it => rm.has(Math.floor(it.lat / CELL_LAT) + '_' + Math.floor(it.lon / CELL_LON));
+            await lcSet('places', { cells: c.cells.filter(k => !rm.has(k)), items: c.items.filter(it => !inCell(it)) });
+        }
+        // ===== LOCAL CACHE END =====
+
+        // force=false: 메모리 → 이 기기 캐시 순서로 바로 돌려주고, 하루가 지났으면 뒤에서 서버와 비교한다
+        async function getAllRoutesFromDB(force) {
+            if (routesCache && !force) return routesCache;
+            if (!force) {
+                const c = await lcGet('routes');
+                if (c && c.list) {
+                    routesCache = c.list;
+                    if (!c.checkedAt || Date.now() - c.checkedAt > LC_CHECK_MS) lcSync(false);
+                    return routesCache;
+                }
+            }
+            return await fetchRouteList();
         }
 
         // 전체 경로 보기용 요약선: 아직 없거나 바뀐 경로만 서버에서 받아 routes[].overview 에 채운다
         const overviewCache = new Map(); // id -> { u: updatedAt, ov: [[lat, lon], ...] }
         async function fillOverviews(routes) {
-            const need = routes.filter(r => { const c = overviewCache.get(r.id); return !c || c.u !== r.updatedAt; });
+            let need = routes.filter(r => { const c = overviewCache.get(r.id); return !c || c.u !== r.updatedAt; });
+            // 이 기기에 저장된 요약선부터 쓴다
+            const still = [];
+            for (const r of need) {
+                const c = await lcGet('ov:' + r.id);
+                if (c && c.u === r.updatedAt) overviewCache.set(r.id, c); else still.push(r);
+            }
+            need = still;
             const byId = new Map(need.map(r => [r.id, r]));
             const CHUNK = 100;
             for (let i = 0; i < need.length; i += CHUNK) {
@@ -896,7 +1095,7 @@
                 const rows = await res.json();
                 for (const row of rows) {
                     const r = byId.get(Number(row.id));
-                    if (r) overviewCache.set(r.id, { u: r.updatedAt, ov: row.overview || [] });
+                    if (r) { const v = { u: r.updatedAt, ov: row.overview || [] }; overviewCache.set(r.id, v); lcSet('ov:' + r.id, v); }
                 }
             }
             routes.forEach(r => { const c = overviewCache.get(r.id); r.overview = c ? c.ov : []; });
@@ -904,10 +1103,24 @@
 
         // 점 데이터까지 포함한 경로 1개 (경로를 열 때 사용)
         async function getRouteFromDB(id) {
-            const res = await sbFetch(`gpx_tracks?id=eq.${id}&select=${ROUTE_LIST_COLS},points`);
-            const rows = await res.json();
+            id = Number(id);
+            let meta = (routesCache || []).find(r => r.id === id);
+            if (!meta) { const l = await lcGet('routes'); meta = l && l.list ? l.list.find(r => r.id === id) : null; }
+            const c = await lcGet('route:' + id);
+            const fromCache = async () => { const rec = Object.assign({}, c.meta, meta || {}); rec.points = JSON.parse(await decodePoints(c.p)); return rec; };
+            // 이 기기에 있고 목록의 수정 시각과 같으면 서버를 기다리지 않는다
+            if (c && c.p && (!meta || c.u === meta.updatedAt)) return await fromCache();
+            let rows;
+            try {
+                const res = await sbFetch(`gpx_tracks?id=eq.${id}&select=${ROUTE_LIST_COLS},points`);
+                rows = await res.json();
+            } catch (e) {
+                if (c && c.p) { lcNoteStale(); return await fromCache(); }
+                throw e;
+            }
             if (!rows.length) return null;
             const rec = rowToListRoute(rows[0]);
+            lcSet('route:' + id, { u: rec.updatedAt, meta: rowToListRoute(rows[0]), p: rows[0].points });
             rec.points = JSON.parse(await decodePoints(rows[0].points));
             return rec;
         }
@@ -930,31 +1143,52 @@
                 headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
                 body: JSON.stringify(row)
             });
-            routesCache = null;
+            // 이 기기 캐시도 바로 고친다
+            const meta = rowToListRoute(Object.assign({}, row, { overview: null }));
+            await lcSet('route:' + id, { u: row.updated_at, meta, p: row.points });
+            const ov = { u: row.updated_at, ov: row.overview || [] };
+            overviewCache.set(id, ov); await lcSet('ov:' + id, ov);
+            await lcUpsertListMeta(meta);
+            routeObj.updatedAt = row.updated_at;
             return id;
         }
 
         // '나의 기록'만 저장 (점 데이터는 다시 올리지 않는다)
         async function saveRouteUserLogToDB(id, log) {
+            const u = Date.now();
             await sbFetch(`gpx_tracks?id=eq.${id}`, {
                 method: 'PATCH',
                 headers: { 'Prefer': 'return=minimal' },
-                body: JSON.stringify({ user_log: log, updated_at: Date.now() })
+                body: JSON.stringify({ user_log: log, updated_at: u })
             });
-            if (routesCache) { const r = routesCache.find(x => x.id === id); if (r) r.userLog = log; }
+            // 캐시의 수정 시각도 같이 올려 다음에 열 때 다시 받지 않게 한다
+            const c = await lcGet('route:' + id);
+            if (c) { c.u = u; c.meta = Object.assign({}, c.meta, { userLog: log, updatedAt: u }); await lcSet('route:' + id, c); }
+            const ov = overviewCache.get(id) || await lcGet('ov:' + id);
+            if (ov) { const v = { u, ov: ov.ov }; overviewCache.set(id, v); await lcSet('ov:' + id, v); }
+            let meta = (routesCache || []).find(x => x.id === id);
+            if (!meta) { const l = await lcGet('routes'); meta = l && l.list ? l.list.find(x => x.id === id) : null; }
+            if (meta) await lcUpsertListMeta(Object.assign({}, meta, { userLog: log, updatedAt: u }));
+            if (currentRouteData && currentRouteData.id === id) currentRouteData.updatedAt = u;
         }
 
         async function deleteRouteFromDB(id) {
             await sbFetch(`gpx_tracks?id=eq.${id}`, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
-            routesCache = null;
+            await lcRemoveListMeta(id);
         }
 
         // ---- 웨이포인트 ----
-        async function getAllWaypointsFromDB() {
-            const res = await sbFetch('gpx_waypoints2?select=id,name,lat,lon&order=id.asc&limit=5000');
-            const rows = await res.json();
-            return rows.map(r => ({ id: Number(r.id), name: r.name, lat: Number(r.lat), lon: Number(r.lon) }));
+        async function getAllWaypointsFromDB(force) {
+            const c = force ? null : await lcGet('wps');
+            if (c && c.list) return c.list.slice();
+            let rows;
+            try { rows = await (await sbFetch('gpx_waypoints2?select=id,name,lat,lon&order=id.asc&limit=5000')).json(); }
+            catch (e) { const old = await lcGet('wps'); if (old && old.list) { lcNoteStale(); return old.list.slice(); } throw e; }
+            const list = rows.map(r => ({ id: Number(r.id), name: r.name, lat: Number(r.lat), lon: Number(r.lon) }));
+            await lcSet('wps', { list, checkedAt: Date.now() });
+            return list.slice();
         }
+        async function lcPatchWps(fn) { const c = await lcGet('wps'); if (c && c.list) { c.list = fn(c.list); await lcSet('wps', c); } }
         async function saveWaypointToDB(wp) {
             const ses = await getFreshSession();
             const id = wp.id || (Date.now() + Math.floor(Math.random() * 1000));
@@ -963,10 +1197,13 @@
                 headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
                 body: JSON.stringify({ user_id: ses.user_id, id: id, name: wp.name, lat: wp.lat, lon: wp.lon, updated_at: Date.now() })
             });
+            const item = { id: Number(id), name: wp.name, lat: Number(wp.lat), lon: Number(wp.lon) };
+            await lcPatchWps(list => list.filter(w => w.id !== item.id).concat([item]));
             return id;
         }
         async function deleteWaypointFromDB(id) {
             await sbFetch(`gpx_waypoints2?id=eq.${id}`, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+            await lcPatchWps(list => list.filter(w => w.id !== Number(id)));
         }
 
         async function loadAndRenderAllWaypoints() {
@@ -1029,18 +1266,20 @@
             localStorage.removeItem(SES_KEY);
             localStorage.removeItem('lastViewedRouteId');
             routesCache = null;
-            location.reload();
+            lcClear().finally(() => location.reload());
         }
 
         // ---- 앱 시작 ----
         async function startApp() {
             if (appStarted) return;
             appStarted = true;
+            await lcEnsureUser();
             try {
                 await loadAndRenderAllWaypoints();
                 handleMapZoom();
                 const lastId = localStorage.getItem('lastViewedRouteId');
                 if (lastId) await openRouteById(parseInt(lastId));
+                lcDailySync(); // 하루가 지났으면 뒤에서 서버와 비교
             } catch (e) {
                 appStarted = false;
                 showToast('불러오기 실패: ' + (e && e.message ? e.message : e));
@@ -1566,6 +1805,7 @@
                     await sbFetch(`gpx_place_cells?cell=in.(${part.map((k) => `"${k}"`).join(',')})`, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
                 }
             } catch (e) { showToast('지명 지우기 실패: ' + (e && e.message ? e.message : e)); return; }
+            await pcacheRemoveCells(cells);
             loadPlaces(route, true);
         }
         // 지명마다 경로에서 가장 가까운 기록 점(i)과 거리(d, m)를 구한다
@@ -1611,6 +1851,17 @@
                 if (currentRouteData === route) renderPlaces();
             };
             const cells = routeCells(pts);
+            // 이 기기에 이 경로 주변 칸이 모두 있으면 서버에 묻지 않는다
+            if (!force) {
+                const pc = await pcacheLoad(), cs = new Set(pc.cells);
+                if (cells.length && cells.every(k => cs.has(k))) {
+                    let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+                    for (const p of pts) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
+                    const m = 0.007;
+                    apply(pc.items.filter(it => it.lat >= s - m && it.lat <= n + m && it.lon >= w - m && it.lon <= e + m));
+                    return;
+                }
+            }
             let items = [], have = new Set(), storeOk = true, old = null;
             try {
                 const res = await Promise.all([
@@ -1619,6 +1870,7 @@
                     route.id ? sbFetch(`gpx_tracks?id=eq.${route.id}&select=places`).then((r) => r.json()).then((rows) => rows[0] && rows[0].places).catch(() => null) : Promise.resolve(null)
                 ]);
                 items = res[0]; have = res[1]; old = res[2];
+                pcacheAdd(items, [...have]);
             } catch (e) { storeOk = false; route._placesErr = '저장소 오류: ' + (e && e.message ? e.message : e); }
             // 예전 방식(경로별 저장본)의 지명도 버리지 않고 저장소에 합친다 (한 번만, 합친 뒤 경로별 저장본은 비운다)
             if (storeOk && old && old.items && old.items.length) {
@@ -1637,6 +1889,7 @@
             try { got = await fillCells(missing); }
             catch (e) { got = { items: [], failed: 1, total: 1, err: e && e.message ? e.message : String(e), saveErr: '' }; }
             items = items.concat(mergeNew(items, got.items));
+            if (!got.saveErr && storeOk) await pcacheAdd(got.items, got.failed ? [] : missing);
             if (got.failed) route._placesErr = got.failed === got.total ? `지명을 받지 못했습니다 (${got.err})` : `새 지역 ${got.total}묶음 중 ${got.failed}묶음의 지명을 받지 못했습니다 (${got.err})`;
             else if (got.saveErr || !storeOk) route._placesErr = '지명은 받았지만 저장소에 저장하지 못했습니다' + (got.saveErr ? ` (${got.saveErr})` : '');
             if (items.length || got.failed < got.total) apply(items);
@@ -1968,14 +2221,24 @@
         }
         async function getPlans(force) {
             if (plansCache && !force) return plansCache;
-            const res = await sbFetch(`gpx_plans?select=${PLAN_COLS}&order=id.desc&limit=2000`);
-            plansCache = (await res.json()).map(rowToPlan);
+            if (!force) { const c = await lcGet('plans'); if (c && c.list) { plansCache = c.list; return plansCache; } }
+            let rows;
+            try { rows = await (await sbFetch(`gpx_plans?select=${PLAN_COLS}&order=id.desc&limit=2000`)).json(); }
+            catch (e) { const c = await lcGet('plans'); if (c && c.list) { lcNoteStale(); plansCache = c.list; return plansCache; } throw e; }
+            plansCache = rows.map(rowToPlan);
+            await lcSet('plans', { list: plansCache, checkedAt: Date.now() });
             return plansCache;
         }
+        async function lcSavePlansList() { if (plansCache) await lcSet('plans', { list: plansCache, checkedAt: ((await lcGet('plans')) || {}).checkedAt || Date.now() }); }
         async function getPlanPoints(id) {
-            const res = await sbFetch(`gpx_plans?id=eq.${id}&select=points`);
-            const rows = await res.json();
+            const meta = (plansCache || []).find(x => x.id === id);
+            const c = await lcGet('plan:' + id);
+            if (c && c.p && (!meta || c.u === meta.updatedAt)) return JSON.parse(await decodePoints(c.p));
+            let rows;
+            try { rows = await (await sbFetch(`gpx_plans?id=eq.${id}&select=points,updated_at`)).json(); }
+            catch (e) { if (c && c.p) { lcNoteStale(); return JSON.parse(await decodePoints(c.p)); } throw e; }
             if (!rows.length || !rows[0].points) return null;
+            lcSet('plan:' + id, { u: Number(rows[0].updated_at) || 0, p: rows[0].points });
             return JSON.parse(await decodePoints(rows[0].points));
         }
         // gpx: undefined = GPX 그대로 두기, null = GPX 빼기, 점 배열이 든 객체 = 새 GPX
@@ -1997,12 +2260,26 @@
             await sbFetch('gpx_plans?on_conflict=user_id,id', {
                 method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row)
             });
-            plansCache = null;
+            // 이 기기 캐시도 바로 고친다 (목록·점 데이터·요약선)
+            const local = Object.assign({}, rec, { id, updatedAt: now, createdAt: row.created_at });
+            if (gpx === null) Object.assign(local, { gpxName: '', totalDist: 0, totalAscent: 0, totalDescent: 0 });
+            else if (gpx) Object.assign(local, { gpxName: gpx.name, totalDist: gpx.totalDist || 0, totalAscent: gpx.totalAscent || 0, totalDescent: gpx.totalDescent || 0 });
+            delete local.deleted;
+            if (!plansCache) plansCache = ((await lcGet('plans')) || {}).list || [];
+            plansCache = [local].concat(plansCache.filter(x => x.id !== id));
+            await lcSavePlansList();
+            if (gpx === null) { await lcDel('plan:' + id); await lcDel('pov:' + id); }
+            else if (gpx) { await lcSet('plan:' + id, { u: now, p: row.points }); await lcSet('pov:' + id, { u: now, ov: row.overview }); }
+            else {
+                const c = await lcGet('plan:' + id); if (c) { c.u = now; await lcSet('plan:' + id, c); }
+                const v = await lcGet('pov:' + id); if (v) { v.u = now; await lcSet('pov:' + id, v); }
+            }
             return id;
         }
         async function deletePlanFromDB(id) {
             await sbFetch(`gpx_plans?id=eq.${id}`, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
-            plansCache = null;
+            if (plansCache) plansCache = plansCache.filter(x => x.id !== id);
+            await lcSavePlansList(); await lcDel('plan:' + id); await lcDel('pov:' + id);
         }
 
         // ---- 작은 도우미 ----
@@ -2030,6 +2307,13 @@
         function openPlansModal() {
             document.getElementById('plans-modal').classList.remove('hidden');
             renderPlanList();
+            // 저장된 목록을 먼저 보여 주고, 뒤에서 서버와 비교해 바뀌었으면 다시 그린다
+            const sig = l => JSON.stringify((l || []).map(p => [p.id, p.updatedAt]));
+            const before = sig(plansCache);
+            getPlans(true).then(list => {
+                const modal = document.getElementById('plans-modal');
+                if (sig(list) !== before && !planForm && !modal.classList.contains('hidden')) renderPlanList();
+            }).catch(() => {});
         }
         function closePlansModal() { document.getElementById('plans-modal').classList.add('hidden'); planForm = null; }
         async function renderPlanList(force) {
@@ -2191,11 +2475,11 @@
                 showToast('저장했습니다');
                 // 지금 지도에 열려 있는 계획이면 띠·상세 정보도 새 내용으로
                 if (currentRouteData && currentRouteData._plan && currentRouteData._plan.id === id) {
-                    const fresh = (await getPlans(true)).find(x => x.id === id);
+                    const fresh = (await getPlans()).find(x => x.id === id);
                     if (fresh) { currentRouteData._plan = fresh; currentRouteData.name = '📅 ' + planTitle(fresh); updatePlanBanner(); }
                     if (f.gpx) { const p = (plansCache || []).find(x => x.id === id); if (p && p.gpxName) { await renderPlanList(); return openPlanOnMap(p); } }
                 }
-                renderPlanList(true);
+                renderPlanList();
                 if (isShowAllMode) renderPlanOverlay();
             } catch (e) {
                 err.textContent = '저장하지 못했습니다: ' + e.message;
@@ -2208,7 +2492,7 @@
             try { await deletePlanFromDB(id); } catch (e) { showToast('삭제 실패: ' + e.message); return; }
             if (currentRouteData && currentRouteData._plan && currentRouteData._plan.id === id) currentRouteData._plan = Object.assign({}, p, { deleted: true });
             showToast('삭제했습니다');
-            renderPlanList(true);
+            renderPlanList();
             if (isShowAllMode) renderPlanOverlay();
         }
 
@@ -2231,8 +2515,18 @@
             let plans, rows;
             try {
                 plans = await getPlans();
-                const res = await sbFetch('gpx_plans?select=id,overview&status=eq.want&gpx_name=not.is.null');
-                rows = await res.json();
+                rows = [];
+                const need = [];
+                for (const p of plans.filter(x => x.status !== 'done' && x.gpxName)) {
+                    const c = await lcGet('pov:' + p.id);
+                    if (c && c.u === p.updatedAt) rows.push({ id: p.id, overview: c.ov }); else need.push(p);
+                }
+                if (need.length) {
+                    try {
+                        const got = await (await sbFetch(`gpx_plans?select=id,overview,updated_at&id=in.(${need.map(p => p.id).join(',')})`)).json();
+                        got.forEach(r => { rows.push(r); lcSet('pov:' + r.id, { u: Number(r.updated_at) || 0, ov: r.overview }); });
+                    } catch (e) { /* 서버가 안 되면 저장된 것만 */ }
+                }
             } catch (e) { return; }
             if (seq !== planOverlaySeq || !isShowAllMode) return;
             rows.forEach(row => {
@@ -2962,7 +3256,8 @@
             if (routesCache) { renderLibraryList(routesCache); shownSig = librarySig(routesCache); }
             else list.innerHTML = '<p class="text-gray-400 text-center py-6">불러오는 중...</p>';
             let routes;
-            try { routes = await getAllRoutesFromDB(true); }
+            updateCacheStatus();
+            try { routes = await getAllRoutesFromDB(); }
             catch (e) {
                 if (seq !== libraryLoadSeq) return;
                 if (shownSig === null) list.innerHTML = `<p class="text-red-300 text-center py-6 text-sm">${e.message}</p>`;
@@ -3015,7 +3310,7 @@
         async function showAllRoutes() {
             let routes;
             try {
-                routes = await getAllRoutesFromDB(true);
+                routes = await getAllRoutesFromDB();
                 if (routes.length > 0 && routes.some(r => !overviewCache.has(r.id) || overviewCache.get(r.id).u !== r.updatedAt)) showToast('경로를 불러오는 중...');
                 await fillOverviews(routes);
             }
