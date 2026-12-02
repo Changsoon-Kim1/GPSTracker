@@ -466,7 +466,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.26';
+        const APP_VERSION = 'v0.6.27';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2520,8 +2520,7 @@
                 return { cam: v3dFollowCam(R, d), d };
             }
             const f = v3dEase(Math.min(1, (t - V3D_INTRO - M) / V3D_OUTRO));
-            const endB = v3dBearingAt(R, R.total);
-            return { cam: v3dMix(v3dFollowCam(R, R.total), v3dOverviewCam(R, endB - 25, 45), f), d: R.total };
+            return { cam: v3dMix(v3dFollowCam(R, R.total), v3dOverviewCam(R, 0, 35), f), d: R.total }; // 마지막 전체 조망은 시작 장면과 같은 방향(북쪽 위)에서
         }
 
         // ---- 화면 ----
