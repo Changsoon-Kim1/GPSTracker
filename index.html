@@ -242,7 +242,7 @@
             <div id="v3d-sub" class="inline-block mt-2 bg-yellow-400 text-black text-xs font-bold px-2 py-1 rounded-sm"></div>
         </div>
         <div id="v3d-hud" class="absolute left-3 top-3 transition-opacity duration-700 pointer-events-none bg-black/35 rounded-lg p-2" style="opacity:0">
-            <canvas id="v3d-prof" style="width:180px;height:40px;display:block"></canvas>
+            <canvas id="v3d-prof" style="width:180px;height:72px;display:block"></canvas>
             <div class="flex gap-3 text-white text-xs font-bold mt-1" style="text-shadow:0 0 3px #000">
                 <span>📏 <span id="v3d-dist">0 km</span></span><span>⏱ <span id="v3d-time">–</span></span><span>⛰ <span id="v3d-ele">–</span></span>
             </div>
@@ -466,7 +466,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.27';
+        const APP_VERSION = 'v0.6.28';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2700,6 +2700,11 @@
             });
             const pk = document.getElementById('v3d-end-peaks'); pk.textContent = S.peaks; pk.style.display = S.peaks ? '' : 'none';
         }
+        // 통계 카드 높이 (고도 프로필 상자도 같은 높이로 맞춘다)
+        function v3dCardH(S, k) {
+            if (!S) return 200 * k;
+            return 18 * k * 2 + 24 * k + (S.date ? 22 * k : 0) + 14 * k + S.rows.length * 25 * k + (S.peaks ? 28 * k : 0);
+        }
         const v3dCardAlpha = () => Math.max(0, Math.min(1, (V3D.t - (V3D.T - V3D_CARD)) / 0.5));
         // 지명은 다가갈 때(앞 2.5km) 나타나 지나간 뒤 0.8km까지 보인다. 처음·끝 전체 장면에서는 모두 보인다.
         function v3dPlaceAlpha(p, d) {
@@ -2851,8 +2856,9 @@
                     ctx.fillStyle = '#111'; ctx.fillText(sub, 52 * k, H - 75 * k);
                 }
             } else {
-                const x = 24 * k, y = 24 * k, pw = 300 * k, ph = 64 * k;
-                ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k, 10 * k) : ctx.rect(x - 10 * k, y - 10 * k, pw + 20 * k, ph + 52 * k); ctx.fill();
+                // 고도 프로필 상자: 오른쪽 위 통계 카드와 같은 위치·높이
+                const boxH = v3dCardH(V3D.summary, k), x = 24 * k, y = 34 * k, pw = 300 * k, ph = boxH - 62 * k;
+                ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 10 * k, 24 * k, pw + 20 * k, boxH, 14 * k) : ctx.rect(x - 10 * k, 24 * k, pw + 20 * k, boxH); ctx.fill();
                 const span = (R.eMax - R.eMin) || 1;
                 const path = () => { ctx.beginPath(); ctx.moveTo(x, y + ph); R.pts.forEach(p => ctx.lineTo(x + p.d / R.total * pw, y + ph - 2 - ((p.ele == null ? R.eMin : p.ele) - R.eMin) / span * (ph - 6))); ctx.lineTo(x + pw, y + ph); ctx.closePath(); };
                 path(); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill();
@@ -2871,7 +2877,7 @@
                 // 오른쪽 위, 왼쪽 고도 프로필(약 340px)과 겹치지 않는 폭
                 const pad = 18 * k, lh = 25 * k, lab = 78 * k;
                 const cw = Math.max(250 * k, Math.min(380 * k, W - 384 * k - 24 * k));
-                const ch = pad * 2 + 24 * k + (S.date ? 22 * k : 0) + 14 * k + S.rows.length * lh + (S.peaks ? 28 * k : 0);
+                const ch = v3dCardH(S, k);
                 const cx = W - cw - 24 * k, cy = 24 * k;
                 ctx.fillStyle = 'rgba(10,15,25,.72)';
                 ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, cw, ch, 14 * k) : ctx.rect(cx, cy, cw, ch); ctx.fill();
