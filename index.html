@@ -193,6 +193,9 @@
                 </button>
                 <div id="basemap-menu" class="hidden absolute right-9 top-0 w-44 bg-gray-900/95 border border-gray-700 rounded-xl shadow-2xl py-1 backdrop-blur-sm text-sm"></div>
             </div>
+            <button onclick="copyPointCoords()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치 좌표 복사 (위도, 경도)" aria-label="좌표 복사">
+                <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" stroke-width="2"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15V6a2 2 0 012-2h9"></path></svg>
+            </button>
         </div>
     </div>
 
@@ -461,7 +464,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.22';
+        const APP_VERSION = 'v0.6.23';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -807,6 +810,24 @@
         });
         // ===== LOCATE END =====
 
+        // 좌표 복사: 그래프·지도에서 고른 지점(초록 점), 없으면 내 위치 → "37.457380, 126.495249" (구글지도 검색창에 그대로 붙여 넣기)
+        async function copyPointCoords() {
+            let p = null;
+            if (currentRouteData && currentRouteData.points && currentRouteData.points.length && currentScrubDist >= 0) {
+                const pts = currentRouteData.points;
+                let lo = 0, hi = pts.length - 1;
+                while (hi - lo > 1) { const m = (lo + hi) >> 1; if ((pts[m].cumDist || 0) <= currentScrubDist) lo = m; else hi = m; }
+                const a = pts[lo], b = pts[hi], f = Math.max(0, Math.min(1, (currentScrubDist - (a.cumDist || 0)) / (((b.cumDist || 0) - (a.cumDist || 0)) || 1)));
+                p = { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, what: '선택한 위치' };
+            } else if (locLast) p = { lat: locLast.lat, lon: locLast.lon, what: '내 위치' };
+            if (!p) { showToast('먼저 경로를 열고 위치를 고르거나, 내 위치를 켜 주세요'); return; }
+            const text = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
+            let ok = false;
+            try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+                try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e2) {}
+            }
+            showToast(ok ? `${p.what} 좌표를 복사했습니다: ${text}` : `복사하지 못했습니다: ${text}`);
+        }
         function showToast(msg) {
             const toast = document.getElementById('toast');
             toast.textContent = msg;
