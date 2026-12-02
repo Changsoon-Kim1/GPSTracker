@@ -97,7 +97,12 @@
 <body class="flex flex-col h-[100dvh] text-gray-100 relative">
 
     <!-- 지도 영역 -->
-    <div id="map" class="flex-1 w-full relative z-0"><div id="plan-banner" onclick="openDetailModal()" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[800] max-w-[62%] truncate bg-emerald-800/85 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg cursor-pointer" title="계획 정보 보기"></div><div id="app-version" class="absolute left-1.5 bottom-1 z-[800] text-[10px] font-semibold text-white/90 pointer-events-none select-none" style="text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000"></div></div>
+    <div id="map" class="flex-1 w-full relative z-0"><div id="map-tools" class="absolute right-2 bottom-7 z-[800] flex flex-col gap-2"><button onclick="copyPointCoords()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치 좌표 복사 (위도, 경도)" aria-label="좌표 복사">
+    <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" stroke-width="2"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15V6a2 2 0 012-2h9"></path></svg>
+</button>
+<button onclick="openInNaverMap()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치를 네이버지도로 열기" aria-label="네이버지도로 열기">
+    <span class="text-[11px] font-extrabold leading-none" style="color:#03c75a">N</span>
+</button></div><div id="plan-banner" onclick="openDetailModal()" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[800] max-w-[62%] truncate bg-emerald-800/85 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg cursor-pointer" title="계획 정보 보기"></div><div id="app-version" class="absolute left-1.5 bottom-1 z-[800] text-[10px] font-semibold text-white/90 pointer-events-none select-none" style="text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000"></div></div>
 
     <!-- 그래프 영역 -->
     <div id="graph-container" class="w-full h-[25%] hidden flex-col bg-gray-800 border-t border-gray-700 z-10 shrink-0">
@@ -193,12 +198,6 @@
                 </button>
                 <div id="basemap-menu" class="hidden absolute right-9 top-0 w-44 bg-gray-900/95 border border-gray-700 rounded-xl shadow-2xl py-1 backdrop-blur-sm text-sm"></div>
             </div>
-            <button onclick="copyPointCoords()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치 좌표 복사 (위도, 경도)" aria-label="좌표 복사">
-                <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" stroke-width="2"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15V6a2 2 0 012-2h9"></path></svg>
-            </button>
-            <button onclick="openInNaverMap()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치를 네이버지도로 열기" aria-label="네이버지도로 열기">
-                <span class="text-[11px] font-extrabold leading-none" style="color:#03c75a">N</span>
-            </button>
         </div>
     </div>
 
@@ -467,9 +466,11 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.24';
+        const APP_VERSION = 'v0.6.25';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
+        // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
+        { const mt = document.getElementById('map-tools'); if (mt) { L.DomEvent.disableClickPropagation(mt); L.DomEvent.disableScrollPropagation(mt); } }
 
         // ===== 지도 종류 =====
         // 기본은 OpenStreetMap 공식 지도. 공식 서버가 접속을 차단(403)하면 자동으로 대체 서버로 바꾼다.
