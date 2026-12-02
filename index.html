@@ -467,7 +467,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.30';
+        const APP_VERSION = 'v0.6.31';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2360,7 +2360,7 @@
         const V3D_DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
         const V3D_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
         const V3D_KIND = k => k === 'wp' ? { sym: '▲', color: '#ef4444' } : (PLACE_KIND[k] || PLACE_KIND.peak);
-        const V3D_INTRO = 2.8, V3D_OUTRO = 3.5, V3D_PITCH = 62, V3D_EXAG = 1.4;
+        const V3D_END_HOLD = 1, V3D_INTRO = 2.8, V3D_OUTRO = 3.5, V3D_PITCH = 62, V3D_EXAG = 1.4;
         const V3D = { map: null, route: null, d: null, T: 35, t: 0, playing: false, raf: 0, last: 0, satErr: 0, satOk: 0, satName: '' };
         let v3dLibP = null;
         function v3dLoadLib() {
@@ -2520,7 +2520,7 @@
                 const d = v3dDistAt(t - V3D_INTRO, M);
                 return { cam: v3dFollowCam(R, d), d };
             }
-            const f = v3dEase(Math.min(1, (t - V3D_INTRO - M) / V3D_OUTRO));
+            const f = v3dEase(Math.min(1, (t - V3D_INTRO - M) / (V3D_OUTRO - V3D_END_HOLD))); // 마지막 1초는 멈춘 화면
             return { cam: v3dMix(v3dFollowCam(R, R.total), v3dOverviewCam(R, 0, 35), f), d: R.total }; // 마지막 전체 조망은 시작 장면과 같은 방향(북쪽 위)에서
         }
 
