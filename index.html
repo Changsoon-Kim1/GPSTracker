@@ -268,7 +268,7 @@
                 <button id="v3d-rec" onclick="v3dRecord()" class="shrink-0 w-9 h-8 bg-gray-800 text-white text-base rounded flex items-center justify-center" title="MP4 영상 파일로 저장" aria-label="영상 저장">💾</button>
                 <select id="v3d-ratio" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 비율"><option value="3:4" selected>3:4 세로</option><option value="9:16">9:16 세로</option><option value="4:3">4:3 가로</option></select>
                 <select id="v3d-q" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="화질 (1080p는 블로그 업로드용, 만드는 시간이 더 걸림)"><option value="1080" selected>1080p</option><option value="720">720p</option></select>
-                <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="auto" selected>자동</option><option value="30">30초</option><option value="35">35초</option><option value="45">45초</option><option value="60">60초</option></select>
+                <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="auto" selected>자동</option><option value="30">30초</option><option value="35">35초</option><option value="45">45초</option><option value="60">60초</option><option value="120">2분</option><option value="180">3분</option><option value="240">4분</option><option value="300">5분</option><option value="custom">직접 입력…</option></select>
                 <select id="v3d-sat" onchange="v3dSetSat(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="위성사진"><option value="vworld">브이월드</option><option value="esri">Esri</option></select>
             </div>
         </div>
@@ -467,7 +467,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.31';
+        const APP_VERSION = 'v0.6.32';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2551,7 +2551,7 @@
             const lenSel = document.getElementById('v3d-len');
             V3D.autoT = v3dAutoLen(V3D.d.total);
             lenSel.options[0].textContent = `자동 ${V3D.autoT}초`;
-            V3D.T = lenSel.value === 'auto' ? V3D.autoT : (Number(lenSel.value) || V3D.autoT);
+            V3D.lenSel = lenSel.value; V3D.T = lenSel.value === 'auto' ? V3D.autoT : (Number(lenSel.value) || V3D.autoT);
             v3dBuildTimeline(); // 길이(T)가 정해진 뒤에 만들어야 멈춤이 맞는다
             v3dDrawProfileBase();
             document.getElementById('v3d-title').textContent = v3dSafeTitle(route, v3dPrepare ? (route.points.find(p => p.time) || {}).time : null);
@@ -2786,7 +2786,21 @@
         function v3dToggle() { if (v3dRecording) return; if (V3D.playing) v3dStop(); else v3dPlay(); }
         function v3dSeek(v) { if (v3dRecording) return; v3dStop(); v3dApply(Number(v) / 1000 * V3D.T); }
         function v3dAutoLen(m) { return Math.max(17, Math.min(57, Math.round(9 + 5.2 * Math.sqrt(Math.max(0, m) / 1000)))); }
-        function v3dSetLen(v) { V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) { v3dBuildTimeline(); v3dFillCard(); } v3dApply(Math.min(V3D.t, V3D.T)); }
+        function v3dSetLen(v) {
+            const sel = document.getElementById('v3d-len');
+            if (v === 'custom') {
+                // 직접 입력: 초 단위 (예: 90 → 1분 30초). 10초~10분
+                const cur = Math.round(V3D.T || 35);
+                const ans = window.prompt('영상 길이를 초 단위로 입력하세요 (10~600초, 예: 90 = 1분 30초)', String(cur));
+                const n = Math.round(Number(ans));
+                if (!ans || !isFinite(n) || n < 10 || n > 600) { sel.value = V3D.lenSel || 'auto'; return; }
+                let opt = sel.querySelector('option[data-custom]');
+                if (!opt) { opt = document.createElement('option'); opt.dataset.custom = '1'; sel.insertBefore(opt, sel.querySelector('option[value="custom"]')); }
+                opt.value = String(n); opt.textContent = n >= 60 ? `${Math.floor(n / 60)}분${n % 60 ? ' ' + (n % 60) + '초' : ''}` : `${n}초`;
+                sel.value = String(n); v = String(n);
+            }
+            V3D.lenSel = v;
+            V3D.T = v === 'auto' ? (V3D.autoT || 35) : (Number(v) || V3D.autoT || 35); if (V3D.d) { v3dBuildTimeline(); v3dFillCard(); } v3dApply(Math.min(V3D.t, V3D.T)); }
         // ---- 영상 파일(MP4)로 저장: 한 장면씩 그려(지도 조각이 다 뜬 뒤) 브라우저 인코더(WebCodecs)로 만든다 ----
         const V3D_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
         const V3D_REC = { W: 720, H: 1280, FPS: 30 };
@@ -2910,7 +2924,8 @@
             const q = (document.getElementById('v3d-q') || {}).value || '1080';
             try { localStorage.setItem('gpx_v3d_q', q); } catch (e) {}
             { const sc = (q === '720' ? 720 : 1080) / Math.min(V3D_REC.W, V3D_REC.H); V3D_REC.W = Math.round(V3D_REC.W * sc / 2) * 2; V3D_REC.H = Math.round(V3D_REC.H * sc / 2) * 2; }
-            const BITRATE = q === '720' ? 6_000_000 : 14_000_000;
+            // 긴 영상은 파일이 너무 커지지 않게(약 250MB 이하) 데이터 양을 낮춘다. 휴대폰 메모리 안에서 만들기 때문.
+            const BITRATE = Math.max(3_000_000, Math.min(q === '720' ? 6_000_000 : 14_000_000, Math.floor(250 * 8e6 / Math.max(1, V3D.T))));
             try { localStorage.setItem('gpx_v3d_ratio', rk); } catch (e) {}
             const { W, H, FPS } = V3D_REC;
             let config = null;
