@@ -468,7 +468,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.33';
+        const APP_VERSION = 'v0.6.34';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2388,8 +2388,11 @@
                 pts[i].lat = la / ws; pts[i].lon = lo / ws;
             }
             // 카메라 방향: 앞뒤 넓은 구간(약 경로의 10%)의 진행 방향을 평균해, 지그재그에도 크게 돌지 않게
-            const W = Math.max(800, Math.min(4000, total * 0.16));
-            const N = 800, bears = [];
+            // 화면이 보여주는 폭에 맞춰 평균 구간을 정한다 (확대할수록 좁게 → 길이 화면 밖으로 안 나감)
+            const span = Math.pow(2, 15 - v3dFollowZoom({ total }));
+            const W = Math.min(Math.max(800, Math.min(4000, total * 0.16)), Math.max(300, 2500 * span));
+            // 표본 간격을 약 20m로 고정 (긴 경로에서 이동평균이 수 km로 퍼지지 않게)
+            const N = Math.max(800, Math.min(60000, Math.ceil(total / 20))), bears = [];
             const toXY = (a, b) => { const k = Math.cos(a.lat * Math.PI / 180); return [(b.lon - a.lon) * k, b.lat - a.lat]; };
             for (let s = 0; s <= N; s++) {
                 const d = total * s / N;
@@ -2408,7 +2411,7 @@
                 for (let i = 0; i <= N; i++) { let t = 0, ws = 0; for (let j = -15; j <= 15; j++) { const k = Math.max(0, Math.min(N, i + j)), w = 16 - Math.abs(j); t += b0[k] * w; ws += w; } bears[i] = t / ws; }
             }
             // 카메라 중심: 현재 위치 그대로가 아니라 앞뒤 구간 평균 위치 → 지그재그 길에서 화면이 좌우로 흔들리지 않는다 (점은 중심 근처에서 움직임)
-            const Wc = Math.max(250, Math.min(900, total * 0.035));
+            const Wc = Math.min(Math.max(250, Math.min(900, total * 0.035)), Math.max(80, 600 * span));
             const ctr = [];
             for (let s2 = 0; s2 <= N; s2++) {
                 const d = total * s2 / N;
@@ -2457,13 +2460,21 @@
         const v3dLerp = (a, b, f) => a + (b - a) * f;
         const v3dLerpAng = (a, b, f) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * f; };
         function v3dFollowZoom(R) { return Math.min(17.5, Math.max(14.0, Math.min(15.9, 15.7 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)) + (V3D.zoomAdd || 0)); }
-        function v3dSetZoom(v) { V3D.zoomAdd = Number(v) || 0; try { localStorage.setItem('gpx_v3d_zoom', String(V3D.zoomAdd)); } catch (e) {} if (!v3dRecording && V3D.d && V3D.map) v3dApply(V3D.t || 0); }
+        function v3dSetZoom(v) { if (v3dRecording) return; V3D.zoomAdd = Number(v) || 0; try { localStorage.setItem('gpx_v3d_zoom', String(V3D.zoomAdd)); } catch (e) {} if (V3D.route && V3D.map) { V3D.d = v3dPrepare(V3D.route); v3dBuildTimeline(); v3dApply(V3D.t || 0); } }
         function v3dTab(R, arr, d) {
             const x = Math.max(0, Math.min(1, d / (R.total || 1))) * R.N, i = Math.min(R.N - 1, Math.floor(x)), f = x - i;
             return Array.isArray(arr[i]) ? [arr[i][0] + (arr[i + 1][0] - arr[i][0]) * f, arr[i][1] + (arr[i + 1][1] - arr[i][1]) * f] : arr[i] + (arr[i + 1] - arr[i]) * f;
         }
         function v3dFollowCam(R, d) {
-            return { center: v3dTab(R, R.ctr, d), zoom: v3dFollowZoom(R), pitch: v3dTab(R, R.pitch, d), bearing: v3dBearingAt(R, d) };
+            const z = v3dFollowZoom(R), p = v3dPosAt(R.pts, d);
+            let c = v3dTab(R, R.ctr, d);
+            // 안전장치: 화면 중심이 현재 위치에서 화면 폭의 약 30% 이상 벗어나지 않게 부드럽게 당긴다
+            const kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 111320;
+            const dx = (c[0] - p.lon) * kx, dy = (c[1] - p.lat) * ky, off = Math.hypot(dx, dy);
+            const L = 0.3 * 78271 * Math.cos(p.lat * Math.PI / 180) / Math.pow(2, z) * 360;
+            const A = 0.6 * L; // A 안쪽은 그대로, 넘으면 L까지 점점 눌러 담는다
+            if (off > A) { const f = (A + (L - A) * Math.tanh((off - A) / (L - A))) / off; c = [p.lon + dx * f / kx, p.lat + dy * f / ky]; }
+            return { center: c, zoom: z, pitch: v3dTab(R, R.pitch, d), bearing: v3dBearingAt(R, d) };
         }
         function v3dOverviewCam(R, bearing, pitch) {
             const c = V3D.map.cameraForBounds(R.bounds, { padding: 60, bearing: bearing || 0 }) || { center: { lng: R.pts[0].lon, lat: R.pts[0].lat }, zoom: 12 };
@@ -2537,6 +2548,7 @@
             try { await v3dLoadLib(); } catch (e) { document.getElementById('v3d-status').textContent = e.message; return; }
             v3dStop();
             if (V3D.map) { V3D.map.remove(); V3D.map = null; V3D.marker = null; }
+            try { const zv = Number(localStorage.getItem('gpx_v3d_zoom')) || 0; V3D.zoomAdd = [0,1,2,3].includes(zv) ? zv : 0; document.getElementById('v3d-zoom').value = String(V3D.zoomAdd); } catch (e) {}
             V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
             // 지나간 주요 지명(봉우리·고개·대피소): 경로 위 위치(거리)와 함께
             V3D.places = (route._places || []).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
@@ -2597,7 +2609,6 @@
                 new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4], opacityWhenCovered: '1' }).setLngLat([p.lon, p.lat]).addTo(map);
             });
             try { const rv = localStorage.getItem('gpx_v3d_ratio'); if (rv && V3D_RATIOS[rv]) document.getElementById('v3d-ratio').value = rv; } catch (e) {}
-            try { const zv = Number(localStorage.getItem('gpx_v3d_zoom')) || 0; V3D.zoomAdd = [0,1,2,3].includes(zv) ? zv : 0; document.getElementById('v3d-zoom').value = String(V3D.zoomAdd); } catch (e) {}
             try { const qv = localStorage.getItem('gpx_v3d_q'); if (qv === '720' || qv === '1080') document.getElementById('v3d-q').value = qv; } catch (e) {}
             // 출처 표시(ⓘ)는 접어 두고 아래 조작 줄 위로 올린다
             map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
