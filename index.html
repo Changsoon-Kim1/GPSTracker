@@ -267,6 +267,7 @@
             <div class="flex items-center gap-2 mt-2">
                 <button id="v3d-rec" onclick="v3dRecord()" class="shrink-0 w-9 h-8 bg-gray-800 text-white text-base rounded flex items-center justify-center" title="MP4 영상 파일로 저장" aria-label="영상 저장">💾</button>
                 <select id="v3d-ratio" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 비율"><option value="3:4" selected>3:4 세로</option><option value="9:16">9:16 세로</option><option value="4:3">4:3 가로</option></select>
+                <select id="v3d-q" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="화질 (1080p는 블로그 업로드용, 만드는 시간이 더 걸림)"><option value="1080" selected>1080p</option><option value="720">720p</option></select>
                 <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="auto" selected>자동</option><option value="30">30초</option><option value="35">35초</option><option value="45">45초</option><option value="60">60초</option></select>
                 <select id="v3d-sat" onchange="v3dSetSat(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="위성사진"><option value="vworld">브이월드</option><option value="esri">Esri</option></select>
             </div>
@@ -466,7 +467,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.29';
+        const APP_VERSION = 'v0.6.30';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2594,6 +2595,7 @@
                 new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4], opacityWhenCovered: '1' }).setLngLat([p.lon, p.lat]).addTo(map);
             });
             try { const rv = localStorage.getItem('gpx_v3d_ratio'); if (rv && V3D_RATIOS[rv]) document.getElementById('v3d-ratio').value = rv; } catch (e) {}
+            try { const qv = localStorage.getItem('gpx_v3d_q'); if (qv === '720' || qv === '1080') document.getElementById('v3d-q').value = qv; } catch (e) {}
             // 출처 표시(ⓘ)는 접어 두고 아래 조작 줄 위로 올린다
             map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
             const foldAttrib = () => { const ac = map.getContainer().querySelector('.maplibregl-ctrl-attrib'); if (ac) { ac.classList.remove('maplibregl-compact-show'); ac.removeAttribute('open'); } };
@@ -2904,17 +2906,22 @@
             try { await v3dLoadMuxer(); } catch (e) { v3dStatus(e.message); return; }
             const rk = (document.getElementById('v3d-ratio') || {}).value || '3:4';
             [V3D_REC.W, V3D_REC.H] = V3D_RATIOS[rk] || V3D_RATIOS['3:4'];
+            // 화질: 1080p는 짧은 쪽을 1080으로 (블로그 등에서 1080p 화질이 만들어지게), 720p는 짧은 쪽 720
+            const q = (document.getElementById('v3d-q') || {}).value || '1080';
+            try { localStorage.setItem('gpx_v3d_q', q); } catch (e) {}
+            { const sc = (q === '720' ? 720 : 1080) / Math.min(V3D_REC.W, V3D_REC.H); V3D_REC.W = Math.round(V3D_REC.W * sc / 2) * 2; V3D_REC.H = Math.round(V3D_REC.H * sc / 2) * 2; }
+            const BITRATE = q === '720' ? 6_000_000 : 14_000_000;
             try { localStorage.setItem('gpx_v3d_ratio', rk); } catch (e) {}
             const { W, H, FPS } = V3D_REC;
             let config = null;
-            for (const codec of ['avc1.4d0028', 'avc1.42001f', 'avc1.640028']) {
-                const c = { codec, width: W, height: H, bitrate: 6_000_000, framerate: FPS };
+            for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.640032', 'avc1.4d0032', 'avc1.42001f']) {
+                const c = { codec, width: W, height: H, bitrate: BITRATE, framerate: FPS };
                 try { const r = await VideoEncoder.isConfigSupported(c); if (r.supported) { config = c; break; } } catch (e) {}
             }
-            if (!config) { v3dStatus('이 기기에서는 MP4(H.264) 영상을 만들 수 없습니다'); return; }
+            if (!config) { v3dStatus(`이 기기에서는 ${W}×${H} MP4(H.264) 영상을 만들 수 없습니다. 화질을 720p로 바꿔 보세요.`); return; }
             v3dStop();
             v3dRecording = true; v3dRecCancel = false;
-            ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
+            ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
             btn.textContent = '■'; btn.classList.add('bg-red-600');
             // 지도를 영상 크기(기본 720×1280, 9:16)로 그리고, 화면에는 줄여서 보여 준다
             const box = document.getElementById('v3d-map'), modal = document.getElementById('v3d-modal');
@@ -2966,7 +2973,7 @@
                 Object.assign(box.style, { width: '100%', height: '100%', right: '0', bottom: '0', transform: '' });
                 if (V3D.map) { if (oldRatio && V3D.map.setPixelRatio) V3D.map.setPixelRatio(oldRatio); V3D.map.resize(); }
                 v3dRecording = false;
-                ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
+                ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
                 btn.textContent = '💾'; btn.classList.remove('bg-red-600');
                 if (!ok) v3dApply(V3D.t);
             }
