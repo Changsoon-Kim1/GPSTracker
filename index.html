@@ -196,6 +196,9 @@
             <button onclick="copyPointCoords()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-white rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치 좌표 복사 (위도, 경도)" aria-label="좌표 복사">
                 <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" stroke-width="2"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15V6a2 2 0 012-2h9"></path></svg>
             </button>
+            <button onclick="openInNaverMap()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition" title="선택한 위치를 네이버지도로 열기" aria-label="네이버지도로 열기">
+                <span class="text-[11px] font-extrabold leading-none" style="color:#03c75a">N</span>
+            </button>
         </div>
     </div>
 
@@ -464,7 +467,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.23';
+        const APP_VERSION = 'v0.6.24';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
 
@@ -811,7 +814,7 @@
         // ===== LOCATE END =====
 
         // 좌표 복사: 그래프·지도에서 고른 지점(초록 점), 없으면 내 위치 → "37.457380, 126.495249" (구글지도 검색창에 그대로 붙여 넣기)
-        async function copyPointCoords() {
+        function selectedPoint() {
             let p = null;
             if (currentRouteData && currentRouteData.points && currentRouteData.points.length && currentScrubDist >= 0) {
                 const pts = currentRouteData.points;
@@ -820,13 +823,30 @@
                 const a = pts[lo], b = pts[hi], f = Math.max(0, Math.min(1, (currentScrubDist - (a.cumDist || 0)) / (((b.cumDist || 0) - (a.cumDist || 0)) || 1)));
                 p = { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, what: '선택한 위치' };
             } else if (locLast) p = { lat: locLast.lat, lon: locLast.lon, what: '내 위치' };
-            if (!p) { showToast('먼저 경로를 열고 위치를 고르거나, 내 위치를 켜 주세요'); return; }
+            if (!p) showToast('먼저 경로를 열고 위치를 고르거나, 내 위치를 켜 주세요');
+            return p;
+        }
+        async function copyPointCoords() {
+            const p = selectedPoint();
+            if (!p) return;
             const text = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
             let ok = false;
             try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
                 try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e2) {}
             }
             showToast(ok ? `${p.what} 좌표를 복사했습니다: ${text}` : `복사하지 못했습니다: ${text}`);
+        }
+        // 네이버지도 앱으로 열기: 안드로이드는 intent 주소(앱이 없으면 플레이스토어), 아이폰은 nmap://, PC는 네이버지도 웹 검색
+        function openInNaverMap() {
+            const p = selectedPoint();
+            if (!p) return;
+            const lat = p.lat.toFixed(6), lng = p.lon.toFixed(6);
+            const name = encodeURIComponent(currentRouteData && currentRouteData._plan ? '계획 지점' : 'GPX 선택 위치');
+            const q = `lat=${lat}&lng=${lng}&name=${name}&appname=${encodeURIComponent(location.hostname || 'gpx-tracker')}`;
+            const ua = navigator.userAgent || '';
+            if (/Android/i.test(ua)) location.href = `intent://place?${q}#Intent;scheme=nmap;package=com.nhn.android.nmap;end`;
+            else if (/iPhone|iPad|iPod/i.test(ua)) location.href = `nmap://place?${q}`;
+            else window.open(`https://map.naver.com/p/search/${encodeURIComponent(lat + ',' + lng)}`, '_blank', 'noopener');
         }
         function showToast(msg) {
             const toast = document.getElementById('toast');
