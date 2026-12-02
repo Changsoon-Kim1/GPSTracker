@@ -264,11 +264,12 @@
                 <input id="v3d-seek" type="range" min="0" max="1000" value="0" class="flex-1 min-w-0 accent-yellow-400" oninput="v3dSeek(this.value)">
                 <span id="v3d-clock" class="text-white text-xs tabular-nums shrink-0">0:00 / 0:35</span>
             </div>
-            <div class="flex items-center gap-2 mt-2">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-2">
                 <button id="v3d-rec" onclick="v3dRecord()" class="shrink-0 w-9 h-8 bg-gray-800 text-white text-base rounded flex items-center justify-center" title="MP4 영상 파일로 저장" aria-label="영상 저장">💾</button>
                 <select id="v3d-ratio" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 비율"><option value="3:4" selected>3:4 세로</option><option value="9:16">9:16 세로</option><option value="4:3">4:3 가로</option></select>
                 <select id="v3d-q" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="화질 (1080p는 블로그 업로드용, 만드는 시간이 더 걸림)"><option value="1080" selected>1080p</option><option value="720">720p</option></select>
                 <select id="v3d-len" onchange="v3dSetLen(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="영상 길이"><option value="auto" selected>자동</option><option value="30">30초</option><option value="35">35초</option><option value="45">45초</option><option value="60">60초</option><option value="120">2분</option><option value="180">3분</option><option value="240">4분</option><option value="300">5분</option><option value="custom">직접 입력…</option></select>
+                <select id="v3d-zoom" onchange="v3dSetZoom(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="지도 확대 (따라가는 화면)"><option value="0" selected>줌 기본</option><option value="1">줌 +1</option><option value="2">줌 +2</option><option value="3">줌 +3</option></select>
                 <select id="v3d-sat" onchange="v3dSetSat(this.value)" class="shrink-0 bg-gray-800 text-white text-xs rounded px-1 py-1.5" title="위성사진"><option value="vworld">브이월드</option><option value="esri">Esri</option></select>
             </div>
         </div>
@@ -467,7 +468,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.32';
+        const APP_VERSION = 'v0.6.33';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2455,7 +2456,8 @@
         const v3dEase = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
         const v3dLerp = (a, b, f) => a + (b - a) * f;
         const v3dLerpAng = (a, b, f) => { let d = ((b - a) % 360 + 540) % 360 - 180; return a + d * f; };
-        function v3dFollowZoom(R) { return Math.max(14.0, Math.min(15.9, 15.7 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)); }
+        function v3dFollowZoom(R) { return Math.min(17.5, Math.max(14.0, Math.min(15.9, 15.7 - Math.log2(Math.max(1, R.total / 4000)) * 0.45)) + (V3D.zoomAdd || 0)); }
+        function v3dSetZoom(v) { V3D.zoomAdd = Number(v) || 0; try { localStorage.setItem('gpx_v3d_zoom', String(V3D.zoomAdd)); } catch (e) {} if (!v3dRecording && V3D.d && V3D.map) v3dApply(V3D.t || 0); }
         function v3dTab(R, arr, d) {
             const x = Math.max(0, Math.min(1, d / (R.total || 1))) * R.N, i = Math.min(R.N - 1, Math.floor(x)), f = x - i;
             return Array.isArray(arr[i]) ? [arr[i][0] + (arr[i + 1][0] - arr[i][0]) * f, arr[i][1] + (arr[i + 1][1] - arr[i][1]) * f] : arr[i] + (arr[i + 1] - arr[i]) * f;
@@ -2595,6 +2597,7 @@
                 new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4], opacityWhenCovered: '1' }).setLngLat([p.lon, p.lat]).addTo(map);
             });
             try { const rv = localStorage.getItem('gpx_v3d_ratio'); if (rv && V3D_RATIOS[rv]) document.getElementById('v3d-ratio').value = rv; } catch (e) {}
+            try { const zv = Number(localStorage.getItem('gpx_v3d_zoom')) || 0; V3D.zoomAdd = [0,1,2,3].includes(zv) ? zv : 0; document.getElementById('v3d-zoom').value = String(V3D.zoomAdd); } catch (e) {}
             try { const qv = localStorage.getItem('gpx_v3d_q'); if (qv === '720' || qv === '1080') document.getElementById('v3d-q').value = qv; } catch (e) {}
             // 출처 표시(ⓘ)는 접어 두고 아래 조작 줄 위로 올린다
             map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -2936,7 +2939,7 @@
             if (!config) { v3dStatus(`이 기기에서는 ${W}×${H} MP4(H.264) 영상을 만들 수 없습니다. 화질을 720p로 바꿔 보세요.`); return; }
             v3dStop();
             v3dRecording = true; v3dRecCancel = false;
-            ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
+            ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-zoom', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
             btn.textContent = '■'; btn.classList.add('bg-red-600');
             // 지도를 영상 크기(기본 720×1280, 9:16)로 그리고, 화면에는 줄여서 보여 준다
             const box = document.getElementById('v3d-map'), modal = document.getElementById('v3d-modal');
@@ -2988,7 +2991,7 @@
                 Object.assign(box.style, { width: '100%', height: '100%', right: '0', bottom: '0', transform: '' });
                 if (V3D.map) { if (oldRatio && V3D.map.setPixelRatio) V3D.map.setPixelRatio(oldRatio); V3D.map.resize(); }
                 v3dRecording = false;
-                ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
+                ['v3d-play', 'v3d-seek', 'v3d-ratio', 'v3d-q', 'v3d-len', 'v3d-zoom', 'v3d-sat'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
                 btn.textContent = '💾'; btn.classList.remove('bg-red-600');
                 if (!ok) v3dApply(V3D.t);
             }
