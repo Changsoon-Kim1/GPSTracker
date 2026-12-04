@@ -106,3 +106,26 @@ alter table public.gpx_plans enable row level security;
 drop policy if exists "own rows" on public.gpx_plans;
 create policy "own rows" on public.gpx_plans for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 명산 100+ (100대 명산·BAC·산림청·기타 목록과 방문 기록)
+create table if not exists public.gpx_mountains (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id bigint not null,
+  grp text not null default '기타',      -- 100 / BAC / 산림청 / 기타
+  rank int,
+  name text not null,
+  lists text,                            -- 들어 있는 목록 (산하,산림청,BAC,山)
+  height int,
+  dist_km int,
+  region text,
+  seasons jsonb,                         -- 계절 순위 [봄,여름,가을,겨울]
+  etc text,
+  aliases text,                          -- 정상 이름 (자동 기록용, 쉼표)
+  visits jsonb not null default '[]'::jsonb, -- [{d:'2025-10-03', n:메모, t:경로 id, x:지움}]
+  updated_at bigint,
+  primary key (user_id, id)
+);
+alter table public.gpx_mountains enable row level security;
+drop policy if exists "own rows" on public.gpx_mountains;
+create policy "own rows" on public.gpx_mountains for all to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);

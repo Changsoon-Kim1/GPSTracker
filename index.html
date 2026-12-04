@@ -216,8 +216,11 @@
                 </div>
             </div>
 
-            <div class="flex px-5 py-2.5 bg-gray-800 border-b border-gray-800 space-x-2 text-xs">
+            <div class="flex px-5 pt-2.5 bg-gray-800 space-x-2 text-xs">
                 <button onclick="openPlansModal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold transition">🏔 어디갈까</button>
+                <button onclick="openMtnModal()" class="flex-1 bg-sky-700 hover:bg-sky-600 text-white py-2 rounded-lg font-bold transition">⛰ 명산 100+</button>
+            </div>
+            <div class="flex px-5 py-2.5 bg-gray-800 border-b border-gray-800 space-x-2 text-xs">
                 <button onclick="backupLibraryData()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-medium transition">데이터 백업</button>
                 <button onclick="document.getElementById('restore-file-input').click()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg font-medium transition">데이터 복원</button>
                 <button onclick="if (confirm('로그아웃할까요?')) logout()" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 rounded-lg font-medium transition">로그아웃</button>
@@ -283,6 +286,17 @@
                 <button onclick="closePlansModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
             </div>
             <div id="plans-body" class="p-4 overflow-y-auto flex-1 min-h-0 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- 모달: 명산 100+ (100대 명산·추가 산 방문 기록) -->
+    <div id="mtn-modal" class="fixed inset-0 bg-black/80 z-[2100] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col max-h-[88vh]">
+            <div class="flex justify-between items-center px-5 py-4 border-b border-gray-800 shrink-0">
+                <h3 id="mtn-title" class="font-bold text-lg text-white truncate">⛰ 명산 100+</h3>
+                <button onclick="closeMtnModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+            </div>
+            <div id="mtn-body" class="p-4 overflow-y-auto flex-1 min-h-0 text-sm"></div>
         </div>
     </div>
 
@@ -468,7 +482,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.6.34';
+        const APP_VERSION = 'v0.7.0';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -843,7 +857,7 @@
         // 창(상세 통계·3D·앨범·라이브러리 등)이 열리면 방문 기록에 한 칸을 넣어 두고, 뒤로 가기를 누르면 맨 위 창만 닫는다.
         // 위에 있는 창부터 순서대로 (열린 것 중 첫 번째를 닫음)
         const NAV_MODALS = [['photo-viewer', 'closePhotoViewer'], ['v3d-modal', 'close3D'], ['waypoint-modal', 'closeWaypointModal'],
-            ['album-modal', 'closeAlbum'], ['plans-modal', 'closePlansModal'], ['detail-modal', 'closeDetailModal'], ['library-modal', 'closeLibraryModal']];
+            ['album-modal', 'closeAlbum'], ['mtn-modal', 'closeMtnModal'], ['plans-modal', 'closePlansModal'], ['detail-modal', 'closeDetailModal'], ['library-modal', 'closeLibraryModal']];
         let navEntry = false, navIgnorePop = false;
         const navIsOpen = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
         const navAnyOpen = () => NAV_MODALS.some(([id]) => navIsOpen(id));
@@ -1453,7 +1467,9 @@
                     if (p.gpxName) { try { full.points = await getPlanPoints(p.id); } catch (e) { full.points = null; } }
                     plans.push(full);
                 }
-                const backupData = { routes, waypoints, plans };
+                let mountains = [];
+                try { mountains = await getMountains(true); } catch (e) { mountains = []; }
+                const backupData = { routes, waypoints, plans, mountains };
                 const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData));
                 const downloadAnchor = document.createElement('a');
                 downloadAnchor.setAttribute("href", dataStr);
@@ -1478,6 +1494,7 @@
                     let importedRoutes = [];
                     let importedWaypoints = [];
                     let importedPlans = [];
+                    let importedMtns = [];
 
                     if (Array.isArray(parsed)) {
                         importedRoutes = parsed;
@@ -1485,14 +1502,18 @@
                         importedRoutes = parsed.routes || [];
                         importedWaypoints = parsed.waypoints || [];
                         importedPlans = parsed.plans || [];
+                        importedMtns = parsed.mountains || [];
                     }
 
                     let n = 0;
+                    const idMap = new Map(); // 옛 경로 id → 새 id (명산 방문 기록의 GPX 연결용)
                     for (let rt of importedRoutes) {
                         n++;
                         showToast(`서버에 올리는 중... (경로 ${n}/${importedRoutes.length})`);
+                        const oldId = rt.id;
                         rt.id = null;
-                        await saveRouteToDB(rt);
+                        const newId = await saveRouteToDB(rt);
+                        if (oldId != null) idMap.set(Number(oldId), newId);
                     }
                     for (let wp of importedWaypoints) {
                         wp.id = null;
@@ -1504,7 +1525,17 @@
                         await savePlan(rec, pts && pts.length ? { name: p.gpxName || 'course.gpx', points: pts, totalDist: p.totalDist, totalAscent: p.totalAscent, totalDescent: p.totalDescent } : undefined);
                     }
 
-                    showToast(`데이터 복원 완료! (경로 ${importedRoutes.length}개, 웨이포인트 ${importedWaypoints.length}개, 어디갈까 ${importedPlans.length}개)`);
+                    if (importedMtns.length) {
+                        const ses = await getFreshSession();
+                        const rows = importedMtns.map(m => ({
+                            user_id: ses.user_id, id: m.id, grp: m.grp, rank: m.rank, name: m.name, lists: m.lists || null, height: m.height, dist_km: m.dist,
+                            region: m.region || null, seasons: m.seasons || null, etc: m.etc || null, aliases: m.aliases || null,
+                            visits: (m.visits || []).map(v => v.t != null ? Object.assign({}, v, { t: idMap.get(Number(v.t)) || v.t }) : v), updated_at: Date.now()
+                        }));
+                        await sbFetch('gpx_mountains?on_conflict=user_id,id', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+                        mtnCache = null; await lcDel('mtn'); await lcSet('mtnChecked', {});
+                    }
+                    showToast(`데이터 복원 완료! (경로 ${importedRoutes.length}개, 웨이포인트 ${importedWaypoints.length}개, 어디갈까 ${importedPlans.length}개, 명산 ${importedMtns.length}개)`);
                     loadAndRenderAllWaypoints();
                     openLibraryModal(); 
                 } catch (err) {
@@ -1593,6 +1624,7 @@
             }
             await stopUploadGuards();
             routesCache = null;
+            if (saved) setTimeout(() => mtnScanAll(false), 1500);
 
             const done = saved + skipped + failed.length;
             let detail = `저장 ${saved}개`;
@@ -1999,6 +2031,7 @@
                 route._nearPeaks = nearPeaks(pts, items, route._places);
                 route._placesState = 'ok';
                 if (currentRouteData === route) renderPlaces();
+                mtnOnPlaces(route, items);
             };
             const cells = routeCells(pts);
             // 이 기기에 이 경로 주변 칸이 모두 있으면 서버에 묻지 않는다
@@ -3374,6 +3407,343 @@
             </div>`;
         }
         // ===== PLANS END =====
+
+        // ===== MOUNTAINS BEGIN (명산 100+: 100대 명산·BAC·산림청·기타 목록과 방문 기록. gpx_mountains 테이블) =====
+        // 방문 기록은 등록한 GPX가 정상(봉우리 지명) 근처를 지나면 자동으로 더한다. 목록은 지도에 그리지 않는다.
+        const MTN_COLS = 'id,grp,rank,name,lists,height,dist_km,region,seasons,etc,aliases,visits,updated_at';
+        const MTN_HIT_M = 150;          // 정상에서 이만큼 안을 지나면 다녀온 것으로 본다
+        const MTN_SEASONS = ['봄', '여름', '가을', '겨울'];
+        const MTN_SEASON_ICON = { 봄: '🌸', 여름: '☀️', 가을: '🍁', 겨울: '❄️' };
+        const MTN_GROUPS = [['all', '전체'], ['100', '100대'], ['BAC', 'BAC'], ['산림청', '산림청'], ['기타', '기타']];
+        let mtnCache = null;
+        let mtnUi = { grp: 'all', vis: 'all', sort: 'rank', q: '', detail: null };
+        let mtnScan = { running: false, done: 0, total: 0, added: 0 };
+        function rowToMtn(r) {
+            return {
+                id: Number(r.id), grp: r.grp || '기타', rank: r.rank == null ? null : Number(r.rank), name: r.name || '',
+                lists: r.lists || '', height: r.height == null ? null : Number(r.height), dist: r.dist_km == null ? null : Number(r.dist_km),
+                region: r.region || '', seasons: Array.isArray(r.seasons) ? r.seasons : [], etc: r.etc || '', aliases: r.aliases || '',
+                visits: Array.isArray(r.visits) ? r.visits : [], updatedAt: Number(r.updated_at) || 0
+            };
+        }
+        async function getMountains(force) {
+            if (mtnCache && !force) return mtnCache;
+            if (!force) { const c = await lcGet('mtn'); if (c && c.list) { mtnCache = c.list; return mtnCache; } }
+            let rows;
+            try { rows = await (await sbFetch(`gpx_mountains?select=${MTN_COLS}&order=id.asc&limit=2000`)).json(); }
+            catch (e) { const c = await lcGet('mtn'); if (c && c.list) { lcNoteStale(); mtnCache = c.list; return mtnCache; } throw e; }
+            mtnCache = rows.map(rowToMtn);
+            await lcSet('mtn', { list: mtnCache, checkedAt: Date.now() });
+            return mtnCache;
+        }
+        // 한 산의 방문 기록·정상 이름만 고친다. change(m) 는 서버에서 막 받은 최신 기록에 적용한다 (다른 기기에서 바꾼 것을 덮지 않게)
+        async function mtnUpdate(id, change) {
+            let fresh = null;
+            try { const r = await (await sbFetch(`gpx_mountains?id=eq.${id}&select=${MTN_COLS}`)).json(); if (r.length) fresh = rowToMtn(r[0]); } catch (e) { /* 아래에서 저장 시 오류 */ }
+            const list = await getMountains();
+            const m = fresh || list.find(x => x.id === id);
+            if (!m) throw new Error('산을 찾을 수 없습니다');
+            if (change(m) === false) return m;
+            m.updatedAt = Date.now();
+            await sbFetch(`gpx_mountains?id=eq.${id}`, { method: 'PATCH', headers: { 'Prefer': 'return=minimal' }, body: JSON.stringify({ visits: m.visits, aliases: m.aliases || null, updated_at: m.updatedAt }) });
+            mtnCache = (mtnCache || list).map(x => x.id === id ? m : x);
+            await lcSet('mtn', { list: mtnCache, checkedAt: ((await lcGet('mtn')) || {}).checkedAt || Date.now() });
+            return m;
+        }
+
+        // ---- 날짜·계절 ----
+        function mtnSeason(d) { const mo = Number(String(d || '').slice(5, 7)); if (!mo) return ''; return (mo === 12 || mo <= 2) ? '겨울' : mo <= 5 ? '봄' : mo <= 8 ? '여름' : '가을'; }
+        function mtnDateText(d) { if (!d) return '날짜 모름'; const [y, m, dd] = d.split('-'); return y + (m ? '.' + m : '') + (dd ? '.' + dd : ''); }
+        const mtnPad = n => String(n).padStart(2, '0');
+        function mtnDateFromName(n) {
+            n = String(n || ''); let m;
+            if ((m = n.match(/(20\d\d)[-.](\d{1,2})[-.](\d{1,2})/))) return `${m[1]}-${mtnPad(m[2])}-${mtnPad(m[3])}`;
+            if ((m = n.match(/(?<!\d)(\d\d)\.(\d{1,2})\.(\d{1,2})(?!\d)/))) return `20${m[1]}-${mtnPad(m[2])}-${mtnPad(m[3])}`;
+            if ((m = n.match(/(20\d\d)[-.](\d{1,2})(?!\d)/))) return `${m[1]}-${mtnPad(m[2])}`;
+            if ((m = n.match(/(?<!\d)(\d\d)\.(\d{1,2})(?!\d)/)) && +m[2] >= 1 && +m[2] <= 12) return `20${m[1]}-${mtnPad(m[2])}`;
+            return '';
+        }
+        function mtnRouteDate(route) {
+            const p = (route.points || []).find(q => q.time);
+            if (p) { const t = new Date(p.time); if (!isNaN(t)) return `${t.getFullYear()}-${mtnPad(t.getMonth() + 1)}-${mtnPad(t.getDate())}`; }
+            return mtnDateFromName(route.name);
+        }
+        const mtnLiveVisits = m => (m.visits || []).filter(v => !v.x);
+        const mtnVisited = m => mtnLiveVisits(m).length > 0;
+        const mtnLastDate = m => mtnLiveVisits(m).map(v => v.d || '').sort().pop() || '';
+
+        // ---- GPX와 맞추기: 경로 근처 봉우리 이름이 산 이름(또는 정상 이름)과 같고 높이가 비슷하면 다녀온 것 ----
+        const mtnNorm = s => String(s || '').replace(/\(.*?\)/g, '').replace(/\s/g, '');
+        function mtnMatch(list, pts, items) {
+            const peaks = measurePlaces(pts, items.filter(p => p.k === 'peak')).filter(p => p.d <= MTN_HIT_M);
+            const hits = new Map();
+            for (const p of peaks) {
+                const pn = mtnNorm(p.n); let best = null, bd = Infinity;
+                for (const m of list) {
+                    const isBase = mtnNorm(m.name) === pn;
+                    const isAlias = !isBase && String(m.aliases || '').split(',').map(mtnNorm).includes(pn);
+                    if (!isBase && !isAlias) continue;
+                    // 산 이름 그대로면 높이 ±60m, 봉우리 이름(비로봉·천왕봉처럼 흔한 이름)이면 ±25m. 높이 정보가 없는 봉우리는 쓰지 않는다
+                    const ok = isBase ? (m.height == null || (p.e != null && Math.abs(p.e - m.height) <= 60))
+                        : (p.e != null && m.height != null && Math.abs(p.e - m.height) <= 25);
+                    if (!ok) continue;
+                    const dh = m.height == null ? 999 : Math.abs(p.e - m.height);
+                    if (dh < bd) { bd = dh; best = m; }
+                }
+                if (best && !hits.has(best.id)) hits.set(best.id, p);
+            }
+            return hits;
+        }
+        // 방문 하나 더하기. 같은 경로는 한 번만, 같은 날(또는 같은 달)의 GPX 없는 기록이 있으면 거기에 경로를 붙인다
+        function mtnAddVisit(m, date, trackId) {
+            const v = m.visits || (m.visits = []);
+            if (v.some(x => x.t === trackId)) return false;
+            const same = v.find(x => !x.t && !x.x && x.d && date && (x.d === date || (x.d.length < date.length && date.startsWith(x.d))));
+            if (same) { same.t = trackId; same.d = date; return true; }
+            v.push({ d: date || '', t: trackId });
+            return true;
+        }
+        async function mtnApplyRoute(route, items, quiet) {
+            if (!route || !route.id || route._plan || !route.points || route.points.length < 2) return [];
+            let list; try { list = await getMountains(); } catch (e) { return []; }
+            const hits = mtnMatch(list, route.points, items);
+            const date = mtnRouteDate(route), added = [];
+            for (const id of hits.keys()) {
+                const cur = list.find(x => x.id === id);
+                if (cur && (cur.visits || []).some(x => x.t === route.id)) continue;
+                try { const m = await mtnUpdate(id, mm => mtnAddVisit(mm, date, route.id)); added.push(m); } catch (e) { /* 다음에 다시 */ }
+            }
+            if (added.length && !quiet) {
+                const s = mtnSeason(date);
+                showToast(`⛰ 명산 100+: ${added.map(m => m.name).join(', ')} 방문 기록 (${mtnDateText(date)}${s ? ' ' + MTN_SEASON_ICON[s] + s : ''})`);
+            }
+            if (added.length) mtnRefreshIfOpen();
+            return added;
+        }
+        // 경로를 열어 지명을 받은 뒤 (loadPlaces → apply) 불린다
+        function mtnOnPlaces(route, items) { mtnApplyRoute(route, items, false).then(() => mtnMarkChecked(route)).catch(() => {}); }
+        async function mtnMarkChecked(route) {
+            if (!route || !route.id || route._plan) return;
+            const c = (await lcGet('mtnChecked')) || {};
+            c[route.id] = route.updatedAt || 1; await lcSet('mtnChecked', c);
+        }
+        // 이 경로 주변 지명: 이 기기 → 공용 저장소 → (아직 없는 지역만) OpenStreetMap
+        async function mtnPlacesFor(pts) {
+            let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+            for (const p of pts) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
+            const mg = 0.007, inBox = it => it.lat >= s - mg && it.lat <= n + mg && it.lon >= w - mg && it.lon <= e + mg;
+            const cells = routeCells(pts);
+            const pc = await pcacheLoad(), cs = new Set(pc.cells);
+            if (cells.length && cells.every(k => cs.has(k))) return { items: pc.items.filter(inBox), ok: true };
+            let items = await storeGetPlaces(pts);
+            const have = await storeGetCells(cells);
+            await pcacheAdd(items, [...have]);
+            const missing = cells.filter(k => !have.has(k));
+            let ok = true;
+            if (missing.length) {
+                try {
+                    const got = await fillCells(missing);
+                    items = items.concat(mergeNew(items, got.items));
+                    if (!got.saveErr) await pcacheAdd(got.items, got.failed ? [] : missing);
+                    if (got.failed) ok = false;
+                } catch (err) { ok = false; }
+            }
+            return { items, ok };
+        }
+        // 아직 확인하지 않은(또는 고친) GPX를 모두 확인한다. 명산 100+ 창을 열 때, 여러 개 올린 뒤에 자동으로.
+        async function mtnScanAll(quiet) {
+            if (mtnScan.running) return;
+            let routes; try { routes = await getAllRoutesFromDB(); await getMountains(); } catch (e) { return; }
+            const checked = (await lcGet('mtnChecked')) || {};
+            const todo = routes.filter(r => checked[r.id] !== (r.updatedAt || 1));
+            if (!todo.length) return;
+            mtnScan = { running: true, done: 0, total: todo.length, added: 0 };
+            mtnRenderStatus();
+            try {
+                for (const r of todo) {
+                    try {
+                        const full = await getRouteFromDB(r.id);
+                        if (full && full.points && full.points.length > 1) {
+                            const got = await mtnPlacesFor(full.points);
+                            const added = await mtnApplyRoute(full, got.items, true);
+                            mtnScan.added += added.length;
+                            if (got.ok) { checked[r.id] = r.updatedAt || 1; await lcSet('mtnChecked', checked); }
+                        } else { checked[r.id] = r.updatedAt || 1; await lcSet('mtnChecked', checked); }
+                    } catch (e) { /* 다음에 다시 */ }
+                    mtnScan.done++; mtnRenderStatus();
+                }
+            } finally {
+                mtnScan.running = false; mtnRenderStatus();
+                if (mtnScan.added && !quiet) showToast(`⛰ 명산 100+: GPX ${mtnScan.total}개를 확인해 방문 ${mtnScan.added}건을 기록했습니다`);
+            }
+        }
+
+        // ---- 화면 ----
+        const mtnModalOpen = () => !document.getElementById('mtn-modal').classList.contains('hidden');
+        function openMtnModal() {
+            document.getElementById('mtn-modal').classList.remove('hidden');
+            mtnUi.detail = null;
+            renderMtn();
+            getAllRoutesFromDB().catch(() => {});
+            const sig = l => JSON.stringify((l || []).map(m => [m.id, m.updatedAt]));
+            const before = sig(mtnCache);
+            getMountains(true).then(list => { if (sig(list) !== before) mtnRefreshIfOpen(); }).catch(() => {}).then(() => mtnScanAll(false));
+        }
+        function closeMtnModal() { document.getElementById('mtn-modal').classList.add('hidden'); mtnUi.detail = null; }
+        let mtnRefreshT = 0;
+        function mtnRefreshIfOpen() {
+            clearTimeout(mtnRefreshT);
+            mtnRefreshT = setTimeout(() => {
+                if (!mtnModalOpen()) return;
+                const a = document.activeElement;
+                if (a && a.closest && a.closest('#mtn-body') && /INPUT|TEXTAREA/.test(a.tagName)) return; // 입력 중이면 다시 그리지 않는다
+                renderMtn();
+            }, 300);
+        }
+        function mtnRenderStatus() {
+            const el = document.getElementById('mtn-status'); if (!el) return;
+            el.textContent = mtnScan.running ? `등록된 GPX 확인 중… ${mtnScan.done}/${mtnScan.total}` : '';
+        }
+        function mtnSetUi(k, v) { mtnUi[k] = v; renderMtnList(); }
+        function mtnSeasonIdxNow() { const mo = new Date().getMonth() + 1; return (mo === 12 || mo <= 2) ? 3 : mo <= 5 ? 0 : mo <= 8 ? 1 : 2; }
+        async function renderMtn() {
+            const body = document.getElementById('mtn-body');
+            if (!mtnCache) body.innerHTML = '<div class="text-gray-400 text-center py-6">불러오는 중…</div>';
+            try { await getMountains(); }
+            catch (e) { body.innerHTML = `<div class="text-red-400 text-center py-6">불러오지 못했습니다: ${planEsc(e.message)}</div>`; return; }
+            if (mtnUi.detail != null) renderMtnDetail(mtnUi.detail); else renderMtnHome();
+        }
+        function renderMtnHome() {
+            document.getElementById('mtn-title').textContent = '⛰ 명산 100+';
+            const list = mtnCache || [];
+            const top = list.filter(m => m.grp === '100'), topV = top.filter(mtnVisited).length, allV = list.filter(mtnVisited).length;
+            const seasonCnt = MTN_SEASONS.map(s => list.filter(m => mtnLiveVisits(m).some(v => mtnSeason(v.d) === s)).length);
+            const pct = top.length ? Math.round(topV / top.length * 100) : 0;
+            const chip = (k, v, label) => `<button onclick="mtnSetUi('${k}','${v}')" class="px-2 py-1 rounded-full ${mtnUi[k] === v ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-300'}">${label}</button>`;
+            document.getElementById('mtn-body').innerHTML = `
+                <div class="mb-3">
+                    <div class="flex items-end justify-between"><div class="text-white font-bold">100대 명산 <span class="text-sky-300 text-xl">${topV}</span><span class="text-gray-400"> / ${top.length}</span></div><div class="text-xs text-gray-400">전체 ${allV} / ${list.length}</div></div>
+                    <div class="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"><div class="h-full bg-sky-500" style="width:${pct}%"></div></div>
+                    <div class="flex gap-3 text-xs text-gray-300 mt-2">${MTN_SEASONS.map((s, i) => `<span>${MTN_SEASON_ICON[s]} ${s} ${seasonCnt[i]}</span>`).join('')}</div>
+                </div>
+                <input id="mtn-q" type="search" value="${planEsc(mtnUi.q)}" placeholder="산 이름·지역 검색" oninput="mtnUi.q=this.value;renderMtnList()" class="w-full bg-gray-800 text-white border border-gray-700 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-sky-500">
+                <div class="flex flex-wrap gap-1.5 text-xs mt-2">${MTN_GROUPS.map(([v, l]) => chip('grp', v, l)).join('')}</div>
+                <div class="flex gap-2 text-xs mt-2">
+                    <select onchange="mtnSetUi('vis',this.value)" class="bg-gray-800 text-gray-200 rounded px-1.5 py-1"><option value="all"${mtnUi.vis === 'all' ? ' selected' : ''}>모두</option><option value="yes"${mtnUi.vis === 'yes' ? ' selected' : ''}>다녀옴</option><option value="no"${mtnUi.vis === 'no' ? ' selected' : ''}>안 가봄</option></select>
+                    <select onchange="mtnSetUi('sort',this.value)" class="bg-gray-800 text-gray-200 rounded px-1.5 py-1"><option value="rank"${mtnUi.sort === 'rank' ? ' selected' : ''}>순위순</option><option value="season"${mtnUi.sort === 'season' ? ' selected' : ''}>이번 계절 추천순</option><option value="height"${mtnUi.sort === 'height' ? ' selected' : ''}>높은 순</option><option value="dist"${mtnUi.sort === 'dist' ? ' selected' : ''}>가까운 순</option><option value="recent"${mtnUi.sort === 'recent' ? ' selected' : ''}>최근 다녀온 순</option></select>
+                    <span id="mtn-status" class="text-sky-300 self-center ml-auto"></span>
+                </div>
+                <div id="mtn-list" class="space-y-1.5 mt-3"></div>`;
+            mtnRenderStatus();
+            renderMtnList();
+        }
+        function renderMtnList() {
+            const box = document.getElementById('mtn-list'); if (!box) { renderMtnHome(); return; }
+            document.querySelectorAll('#mtn-body button[onclick^="mtnSetUi(\'grp\'"]').forEach(b => {
+                const on = b.getAttribute('onclick').includes(`'${mtnUi.grp}'`);
+                b.className = `px-2 py-1 rounded-full ${on ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-300'}`;
+            });
+            const q = mtnNorm(mtnUi.q).toLowerCase(), si = mtnSeasonIdxNow();
+            let list = (mtnCache || []).filter(m => (mtnUi.grp === 'all' || m.grp === mtnUi.grp)
+                && (mtnUi.vis === 'all' || (mtnUi.vis === 'yes') === mtnVisited(m))
+                && (!q || mtnNorm(m.name + m.region + m.aliases).toLowerCase().includes(q)));
+            const nv = (x) => x == null ? Infinity : x;
+            const by = { rank: (a, b) => a.id - b.id, height: (a, b) => nv(-a.height) - nv(-b.height), dist: (a, b) => nv(a.dist) - nv(b.dist),
+                season: (a, b) => nv(a.seasons[si]) - nv(b.seasons[si]) || a.id - b.id, recent: (a, b) => mtnLastDate(b).localeCompare(mtnLastDate(a)) || a.id - b.id };
+            list = list.slice().sort(by[mtnUi.sort] || by.rank);
+            if (!list.length) { box.innerHTML = '<div class="text-gray-500 text-center py-6 text-sm">해당하는 산이 없습니다</div>'; return; }
+            box.innerHTML = list.map(m => {
+                const vs = mtnLiveVisits(m), on = vs.length > 0;
+                const seasons = MTN_SEASONS.filter(s => vs.some(v => mtnSeason(v.d) === s)).map(s => MTN_SEASON_ICON[s]).join('');
+                const last = mtnLastDate(m);
+                const rk = m.grp === '100' ? m.rank : (m.grp === '기타' ? '·' : m.grp);
+                const sub = mtnUi.sort === 'season' && m.seasons[si] ? ` · ${MTN_SEASONS[si]} ${m.seasons[si]}위` : '';
+                return `<button onclick="mtnOpenDetail(${m.id})" class="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-lg border ${on ? 'bg-sky-900/40 border-sky-700/60' : 'bg-gray-800/50 border-transparent'}">
+                    <span class="w-8 shrink-0 text-center text-[11px] font-bold ${m.grp === '100' ? 'text-amber-300' : 'text-gray-400'}">${planEsc(rk)}</span>
+                    <span class="flex-1 min-w-0"><span class="text-white font-medium">${planEsc(m.name)}</span>${m.height ? `<span class="text-gray-400 text-xs ml-1">${m.height}m</span>` : ''}
+                        <span class="block text-[11px] text-gray-500 truncate">${planEsc(m.region)}${sub}</span></span>
+                    <span class="shrink-0 text-right">${on ? `<span class="block text-xs">${seasons || ''} <span class="text-sky-300 font-bold">${vs.length}회</span></span><span class="block text-[10px] text-gray-400">${last ? mtnDateText(last) : ''}</span>` : '<span class="text-[11px] text-gray-600">안 가봄</span>'}</span>
+                </button>`;
+            }).join('');
+        }
+        function mtnOpenDetail(id) { mtnUi.detail = id; renderMtnDetail(id); document.getElementById('mtn-body').scrollTop = 0; }
+        function mtnBack() { mtnUi.detail = null; renderMtnHome(); }
+        function renderMtnDetail(id) {
+            const m = (mtnCache || []).find(x => x.id === id); if (!m) { mtnBack(); return; }
+            document.getElementById('mtn-title').textContent = '⛰ ' + m.name;
+            const routes = routesCache || [];
+            const vs = mtnLiveVisits(m).slice().sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+            const visitRow = v => {
+                const s = mtnSeason(v.d), idx = m.visits.indexOf(v);
+                const rt = v.t ? routes.find(r => r.id === v.t) : null;
+                const gpx = v.t ? (rt || !routesCache
+                    ? `<button onclick="mtnOpenRoute(${v.t})" class="text-sky-300 underline text-xs text-left break-all">🗺 ${planEsc(rt ? rt.name : 'GPX 보기')}</button>`
+                    : '<span class="text-xs text-gray-500">GPX 삭제됨</span>') : '';
+                return `<div class="flex items-start gap-2 bg-gray-800/60 rounded-lg px-2.5 py-2">
+                    <div class="flex-1 min-w-0"><div class="text-white text-sm">${mtnDateText(v.d)} ${s ? `<span class="text-xs text-gray-300 ml-1">${MTN_SEASON_ICON[s]} ${s}</span>` : ''}</div>
+                    ${v.n ? `<div class="text-xs text-gray-400 mt-0.5">${planEsc(v.n)}</div>` : ''}${gpx ? `<div class="mt-0.5">${gpx}</div>` : ''}</div>
+                    <button onclick="mtnDelVisit(${m.id},${idx})" class="text-gray-500 hover:text-red-400 text-lg leading-none px-1" aria-label="기록 지우기">&times;</button></div>`;
+            };
+            const seasonRank = m.seasons.some(x => x != null)
+                ? `<div class="flex gap-2 text-xs text-gray-300 mt-2">계절 순위 ${MTN_SEASONS.map((s, i) => m.seasons[i] != null ? `<span class="bg-gray-800 rounded px-1.5">${MTN_SEASON_ICON[s]} ${m.seasons[i]}</span>` : '').join('')}</div>` : '';
+            const grpText = m.grp === '100' ? `100대 명산 ${m.rank}위` : m.grp === '기타' ? '기타' : `${m.grp} 목록`;
+            document.getElementById('mtn-body').innerHTML = `
+                <button onclick="mtnBack()" class="text-sky-300 text-sm mb-3">← 목록</button>
+                <div class="text-xs text-amber-300 font-bold">${planEsc(grpText)}</div>
+                <div class="text-gray-200 text-sm mt-1">${m.height ? m.height + 'm' : ''}${m.dist ? ` · 거리 ${m.dist}km` : ''}</div>
+                <div class="text-gray-400 text-xs mt-0.5">${planEsc(m.region)}</div>
+                ${m.lists ? `<div class="flex flex-wrap gap-1 mt-2">${m.lists.split(',').filter(Boolean).map(l => `<span class="text-[10px] bg-gray-700 text-gray-200 rounded px-1.5 py-0.5">${planEsc(l)}</span>`).join('')}</div>` : ''}
+                ${seasonRank}
+                ${m.etc ? `<div class="text-xs text-gray-400 mt-2 whitespace-pre-wrap">${planLinkify(m.etc)}</div>` : ''}
+                <div class="text-white font-bold mt-4 mb-2">방문 기록 ${vs.length ? `<span class="text-sky-300">${vs.length}회</span>` : ''}</div>
+                <div class="space-y-1.5">${vs.length ? vs.map(visitRow).join('') : '<div class="text-xs text-gray-500">아직 없습니다. GPX를 등록하면 정상 근처를 지난 날짜가 자동으로 기록됩니다.</div>'}</div>
+                <div class="mt-3 bg-gray-800/40 rounded-lg p-2.5 space-y-1.5">
+                    <div class="text-xs text-gray-400">직접 추가 (GPX 없는 산행)</div>
+                    <div class="flex gap-1.5"><input id="mtn-add-d" type="text" inputmode="numeric" placeholder="2025-10-03 또는 2025-10" class="w-36 bg-gray-900 text-white border border-gray-700 rounded px-2 py-1 text-sm">
+                    <input id="mtn-add-n" type="text" placeholder="메모 (코스 등)" class="flex-1 min-w-0 bg-gray-900 text-white border border-gray-700 rounded px-2 py-1 text-sm">
+                    <button onclick="mtnAddManual(${m.id})" class="bg-sky-600 text-white text-sm rounded px-2.5">추가</button></div>
+                </div>
+                <div class="mt-3 bg-gray-800/40 rounded-lg p-2.5 space-y-1.5">
+                    <div class="text-xs text-gray-400">정상 이름 (자동 기록용, 쉼표로 여러 개) <span class="text-gray-500">예: 천왕봉</span></div>
+                    <div class="flex gap-1.5"><input id="mtn-alias" type="text" value="${planEsc(m.aliases)}" class="flex-1 min-w-0 bg-gray-900 text-white border border-gray-700 rounded px-2 py-1 text-sm">
+                    <button onclick="mtnSaveAlias(${m.id})" class="bg-gray-700 text-white text-sm rounded px-2.5">저장</button></div>
+                    <div class="text-[11px] text-gray-500">바꾸면 등록된 GPX를 다시 확인합니다.</div>
+                </div>`;
+        }
+        function mtnParseDate(s) {
+            s = String(s || '').trim(); if (!s) return '';
+            let m;
+            if ((m = s.match(/^(\d{4})[-./]?(\d{1,2})(?:[-./]?(\d{1,2}))?$/))) { const mo = +m[2]; if (mo < 1 || mo > 12) return null; return `${m[1]}-${mtnPad(mo)}` + (m[3] ? '-' + mtnPad(m[3]) : ''); }
+            if ((m = s.match(/^(\d{2})[./](\d{1,2})(?:[./](\d{1,2}))?$/))) { const mo = +m[2]; if (mo < 1 || mo > 12) return null; return `20${m[1]}-${mtnPad(mo)}` + (m[3] ? '-' + mtnPad(m[3]) : ''); }
+            return null;
+        }
+        async function mtnAddManual(id) {
+            const d = mtnParseDate(document.getElementById('mtn-add-d').value);
+            const n = document.getElementById('mtn-add-n').value.trim();
+            if (d === null) { showToast('날짜는 2025-10-03 또는 2025-10 처럼 입력하세요'); return; }
+            try { await mtnUpdate(id, m => { (m.visits || (m.visits = [])).push(Object.assign({ d }, n ? { n } : {})); }); renderMtnDetail(id); }
+            catch (e) { showToast('저장 실패: ' + (e && e.message ? e.message : e)); }
+        }
+        async function mtnDelVisit(id, idx) {
+            const m = (mtnCache || []).find(x => x.id === id); const v = m && m.visits[idx]; if (!v) return;
+            if (!confirm(`${mtnDateText(v.d)} 방문 기록을 지울까요?`)) return;
+            try {
+                await mtnUpdate(id, mm => {
+                    const k = mm.visits.findIndex(x => x.t ? x.t === v.t : (x.d === v.d && (x.n || '') === (v.n || '') && !x.x));
+                    if (k < 0) return false;
+                    // GPX로 생긴 기록은 표시만 지운다 (다시 확인할 때 되살아나지 않게)
+                    if (mm.visits[k].t) mm.visits[k] = { t: mm.visits[k].t, x: 1 }; else mm.visits.splice(k, 1);
+                });
+                renderMtnDetail(id);
+            } catch (e) { showToast('지우기 실패: ' + (e && e.message ? e.message : e)); }
+        }
+        async function mtnSaveAlias(id) {
+            const a = document.getElementById('mtn-alias').value.split(',').map(s => s.trim()).filter(Boolean).join(',');
+            try { await mtnUpdate(id, m => { m.aliases = a; }); await lcSet('mtnChecked', {}); showToast('정상 이름을 저장했습니다. GPX를 다시 확인합니다'); renderMtnDetail(id); mtnScanAll(false); }
+            catch (e) { showToast('저장 실패: ' + (e && e.message ? e.message : e)); }
+        }
+        function mtnOpenRoute(trackId) { closeMtnModal(); closeLibraryModal(); openRouteById(trackId); }
+        // ===== MOUNTAINS END =====
 
         function displayRoute(route) {
             isShowAllMode = false;
