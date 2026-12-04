@@ -482,7 +482,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.0';
+        const APP_VERSION = 'v0.7.1';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -3589,7 +3589,8 @@
             const before = sig(mtnCache);
             getMountains(true).then(list => { if (sig(list) !== before) mtnRefreshIfOpen(); }).catch(() => {}).then(() => mtnScanAll(false));
         }
-        function closeMtnModal() { document.getElementById('mtn-modal').classList.add('hidden'); mtnUi.detail = null; }
+        // 상세 화면에서 X·뒤로 가기를 누르면 목록으로 돌아간다 (all=true 일 때만 창 전체를 닫음)
+        function closeMtnModal(all) { if (all !== true && mtnUi.detail != null && mtnModalOpen()) { mtnBack(); return; } document.getElementById('mtn-modal').classList.add('hidden'); mtnUi.detail = null; }
         let mtnRefreshT = 0;
         function mtnRefreshIfOpen() {
             clearTimeout(mtnRefreshT);
@@ -3666,8 +3667,8 @@
                 </button>`;
             }).join('');
         }
-        function mtnOpenDetail(id) { mtnUi.detail = id; renderMtnDetail(id); document.getElementById('mtn-body').scrollTop = 0; }
-        function mtnBack() { mtnUi.detail = null; renderMtnHome(); }
+        function mtnOpenDetail(id) { mtnUi.listScroll = document.getElementById('mtn-body').scrollTop; mtnUi.detail = id; renderMtnDetail(id); document.getElementById('mtn-body').scrollTop = 0; }
+        function mtnBack() { mtnUi.detail = null; renderMtnHome(); document.getElementById('mtn-body').scrollTop = mtnUi.listScroll || 0; }
         function renderMtnDetail(id) {
             const m = (mtnCache || []).find(x => x.id === id); if (!m) { mtnBack(); return; }
             document.getElementById('mtn-title').textContent = '⛰ ' + m.name;
@@ -3742,7 +3743,7 @@
             try { await mtnUpdate(id, m => { m.aliases = a; }); await lcSet('mtnChecked', {}); showToast('정상 이름을 저장했습니다. GPX를 다시 확인합니다'); renderMtnDetail(id); mtnScanAll(false); }
             catch (e) { showToast('저장 실패: ' + (e && e.message ? e.message : e)); }
         }
-        function mtnOpenRoute(trackId) { closeMtnModal(); closeLibraryModal(); openRouteById(trackId); }
+        function mtnOpenRoute(trackId) { closeMtnModal(true); closeLibraryModal(); openRouteById(trackId); }
         // ===== MOUNTAINS END =====
 
         function displayRoute(route) {
