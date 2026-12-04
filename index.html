@@ -482,7 +482,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.4';
+        const APP_VERSION = 'v0.7.5';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -3415,7 +3415,7 @@
         // ===== MOUNTAINS BEGIN (명산 100+: 100대 명산·BAC·산림청·기타 목록과 방문 기록. gpx_mountains 테이블) =====
         // 방문 기록은 등록한 GPX가 정상(봉우리 지명) 근처를 지나면 자동으로 더한다. 목록은 지도에 그리지 않는다.
         const MTN_COLS = 'id,grp,rank,name,lists,height,dist_km,region,seasons,etc,aliases,visits,updated_at';
-        const MTN_RULE = 2;              // 맞추는 규칙을 바꾸면 올린다 → 확인한 GPX도 한 번 더 확인
+        const MTN_RULE = 3;              // 맞추는 규칙을 바꾸면 올린다 → 확인한 GPX도 한 번 더 확인
         const MTN_HIT_M = 150;          // 정상에서 이만큼 안을 지나면 다녀온 것으로 본다
         const MTN_SEASONS = ['봄', '여름', '가을', '겨울'];
         const MTN_SEASON_ICON = { 봄: '🌸', 여름: '☀️', 가을: '🍁', 겨울: '❄️' };
@@ -3507,11 +3507,17 @@
                 }
                 if (best && !hits.has(best.id)) hits.set(best.id, p);
             }
-            // 경로 이름에 산 이름이 들어 있으면 (이름이 하나뿐인 3글자 이상 산) 정상을 안 찍었어도 다녀온 것으로 본다. 예: 설악산_공룡능선, 설악산_흘림골
+            // 경로 이름에 산 이름이 들어 있으면 정상을 안 찍었어도 다녀온 것으로 본다. 예: 설악산_공룡능선, 설악산_흘림골
+            // 같은 이름의 산이 여럿이면(지리산·가야산…) 이미 정상으로 잡힌 산이 있으면 그걸 쓰고, 없으면 100대 명산 쪽을 고른다
             const nm = mtnNorm(routeName);
-            if (nm) for (const m of list) {
-                const base = mtnNorm(m.name);
-                if (base.length >= 3 && nm.includes(base) && list.filter(x => mtnNorm(x.name) === base).length === 1 && !hits.has(m.id)) hits.set(m.id, { n: base, byName: true });
+            if (nm) {
+                const byName = new Map();
+                for (const m of list) { const base = mtnNorm(m.name); if (base.length >= 2 && nm.includes(base)) (byName.get(base) || byName.set(base, []).get(base)).push(m); }
+                for (const [base, ms] of byName) {
+                    if (ms.some(m => hits.has(m.id))) continue;
+                    const m = ms.find(x => x.grp === '100') || ms[0];
+                    hits.set(m.id, { n: base, byName: true });
+                }
             }
             return hits;
         }
