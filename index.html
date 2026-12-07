@@ -482,7 +482,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.7';
+        const APP_VERSION = 'v0.7.9';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -1849,17 +1849,17 @@
             shelter: { sym: '⌂', color: '#93c5fd', name: '쉼터' },
             waterfall: { sym: '≋', color: '#38bdf8', name: '폭포' },
             // 해외 경로(대한민국 밖)에서만 받는 종류. z = 이 지도 레벨부터 표시 (없으면 13)
-            camp:      { sym: '⛺', color: '#fb923c', name: '야영지', z: 12, foreign: 1 },
+            camp:      { sym: '⛺', color: '#fb923c', name: '야영지', z: 11, foreign: 1 },
             ranger:    { sym: '⌂', color: '#fda4af', name: '관리소', z: 12, foreign: 1 },
-            lake:      { sym: '◍', color: '#7dd3fc', name: '호수', z: 13, foreign: 1 },
+            lake:      { sym: '◍', color: '#7dd3fc', name: '호수', z: 12, foreign: 1 },
             meadow:    { sym: '❋', color: '#86efac', name: '초원', z: 14, foreign: 1 },
-            trailhead: { sym: '⚑', color: '#f472b6', name: '트레일헤드', z: 13, foreign: 1 },
+            trailhead: { sym: '⚑', color: '#f472b6', name: '트레일헤드', z: 12, foreign: 1 },
             water:     { sym: '💧', color: '#67e8f9', name: '식수·샘', z: 14, foreign: 1 },
-            place:     { sym: '•', color: '#d1d5db', name: '지명', z: 13, foreign: 1 }
+            place:     { sym: '•', color: '#d1d5db', name: '지명', z: 12, foreign: 1 }
         };
         // 대한민국 안인지 (대략). 해외 경로만 야영지·호수·트레일헤드 같은 종류를 더 받는다
         const isKR = (lat, lon) => lat >= 33.0 && lat <= 38.7 && lon >= 124.5 && lon <= 131.9 && !(lat < 34.9 && lon > 129.0);
-        const PLACE_MATCH_FOREIGN = { pass: 150, hut: 300, shelter: 300, camp: 500, ranger: 300, trailhead: 300, lake: 600, meadow: 500, water: 100, waterfall: 300, place: 500 };
+        const PLACE_MATCH_FOREIGN = { peak: 300, pass: 1000, hut: 3000, shelter: 1500, camp: 3000, ranger: 3000, trailhead: 2000, lake: 3000, meadow: 1500, water: 500, waterfall: 1500, place: 3000 };
         const placeMatchLimit = (it) => isKR(it.lat, it.lon) ? PLACE_MATCH_M : (PLACE_MATCH_FOREIGN[it.k] || PLACE_MATCH_M);
         const placeKindOff = (() => { try { return new Set(JSON.parse(localStorage.getItem('gpx_place_off') || '[]')); } catch (e) { return new Set(); } })();
         const PLACE_ICON_MIN_ZOOM = 13, PLACE_LABEL_MIN_ZOOM = 13;
@@ -1894,7 +1894,8 @@
         // ---- 지명 공용 저장소 (gpx_places + gpx_place_cells) ----
         // 지명은 경로마다 따로 받지 않고 한 저장소에 모은다. 지역을 약 1.1km 격자 칸으로 나눠, 이미 받은 칸은 다시 묻지 않는다.
         // 그래서 같은 지역을 지나는 다른 경로는 서버(Overpass)에 묻지 않고 바로 지명이 나온다.
-        const CELL_LAT = 0.01, CELL_LON = 0.0125, PLACE_BUF_M = 520;
+        const CELL_LAT = 0.01, CELL_LON = 0.0125, PLACE_BUF_M = 520, PLACE_BUF_FOREIGN = 3000;  // 해외는 TravelPlan처럼 경로 3km 안까지
+        const placeMargin = (pts) => isKR(pts[0].lat, pts[0].lon) ? 0.007 : 0.03;
         // 받는 지명 종류가 바뀐 때(폭포 추가). 이보다 먼저 받은 칸은 한 번 더 받아 새 종류를 채운다.
         const PLACE_SCHEMA_TS = Date.parse('2026-12-01T07:40:00Z'), PLACE_SCHEMA_V = 3;
         // 해외 칸은 야영지·호수 등을 더 받기 시작한 이후에 받은 것만 인정 (그 전에 받은 해외 칸은 한 번 더 받는다)
@@ -1908,7 +1909,8 @@
                 const p = pts[i], d = p.cumDist || 0;
                 if (i > 0 && i < pts.length - 1 && d - lastD < 100) continue;
                 lastD = d;
-                const dLat = PLACE_BUF_M / 111320, dLon = PLACE_BUF_M / (111320 * Math.cos(p.lat * Math.PI / 180));
+                const buf = isKR(p.lat, p.lon) ? PLACE_BUF_M : PLACE_BUF_FOREIGN;
+                const dLat = buf / 111320, dLon = buf / (111320 * Math.cos(p.lat * Math.PI / 180));
                 for (let a = Math.floor((p.lat - dLat) / CELL_LAT); a <= Math.floor((p.lat + dLat) / CELL_LAT); a++)
                     for (let b = Math.floor((p.lon - dLon) / CELL_LON); b <= Math.floor((p.lon + dLon) / CELL_LON); b++) {
                         const k = a + '_' + b; if (!out.has(k)) out.set(k, true);
@@ -1928,7 +1930,7 @@
         async function storeGetPlaces(pts) {
             let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
             for (const p of pts) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
-            const m = 0.007;
+            const m = placeMargin(pts);
             // 서버는 한 번에 1000개까지만 주므로 나눠서 받는다 (긴 해외 경로는 수천 곳)
             const out = [];
             for (let off = 0; off < 60000; off += 1000) {
@@ -1952,7 +1954,7 @@
         }
         // 한 직사각형(bb = "s,w,n,e") 안의 지명을 Overpass 서버 여러 곳에 동시에 묻고 먼저 성공한 답을 쓴다
         async function fetchOverpassBox(bb, ext) {
-            const q = ext ? `[out:json][timeout:60];(` +
+            const q = ext ? `[out:json][timeout:90];(` +
                 `nwr["tourism"~"^(camp_site|wilderness_hut|alpine_hut)$"](${bb});` +
                 `nwr["amenity"~"^(ranger_station|drinking_water)$"](${bb});` +
                 `nwr["amenity"="shelter"]["shelter_type"!~"public_transport"](${bb});` +
@@ -1974,7 +1976,7 @@
             const errs = [];
             const one = async (url) => {
                 const ctl = new AbortController();
-                const timer = setTimeout(() => ctl.abort(), ext ? 65000 : 28000);
+                const timer = setTimeout(() => ctl.abort(), ext ? 95000 : 28000);
                 const host = url.replace(/^https:\/\/([^/]+).*/, '$1');
                 try {
                     const res = await fetch(url + '?data=' + encodeURIComponent(q), { signal: ctl.signal });
@@ -1999,11 +2001,11 @@
         }
         // 아직 안 받은 칸들을 경로 순서대로 8칸씩 묶어 그 범위를 묻고, 받은 지명과 칸을 저장소에 넣는다
         async function fillCells(missing, onProg) {
-            // 해외 칸은 종류가 많아 한 번에 더 넓게(24칸) 묻고, 대한민국 칸은 예전처럼 8칸씩
+            // 해외 칸은 종류가 많아 한 번에 더 넓게(96칸, 경로 약 15km) 묻고, 대한민국 칸은 예전처럼 8칸씩
             const kr = [], fo = [], groups = [];
             missing.forEach((k) => { const c = cellBounds(k); (isKR((c.s + c.n) / 2, (c.w + c.e) / 2) ? kr : fo).push(k); });
             for (let i = 0; i < kr.length; i += 8) groups.push(kr.slice(i, i + 8));
-            for (let i = 0; i < fo.length; i += 24) groups.push(fo.slice(i, i + 24));
+            for (let i = 0; i < fo.length; i += 96) groups.push(fo.slice(i, i + 96));
             groups.forEach((g) => { g.ext = g.some((k) => { const c = cellBounds(k); return !isKR((c.s + c.n) / 2, (c.w + c.e) / 2); }); });
             let doneN = 0;
             const got = [], errs = [];
@@ -2054,7 +2056,7 @@
         // 지명마다 경로에서 가장 가까운 기록 점(i)과 거리(d, m)를 구한다
         // maxD(m) 안에 있는 지명만 돌려준다 (격자 색인으로 긴 경로도 빠르게)
         function measurePlaces(pts, items, maxD) {
-            maxD = maxD || 2000;
+            maxD = maxD || 3500;
             const cosL = Math.cos(pts[0].lat * Math.PI / 180), M = 111320, out = [];
             const gy = maxD / M, gx = maxD / (M * cosL), grid = new Map();
             for (let i = 0; i < pts.length; i++) {
@@ -2113,7 +2115,7 @@
                 if (cells.length && cells.every(k => cs.has(k))) {
                     let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
                     for (const p of pts) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
-                    const m = 0.007;
+                    const m = placeMargin(pts);
                     apply(pc.items.filter(it => it.lat >= s - m && it.lat <= n + m && it.lon >= w - m && it.lon <= e + m));
                     return;
                 }
@@ -2183,7 +2185,7 @@
                     html: `<div class="place-mk k-${p.k}" style="color:${K.color}"><span class="place-sym">${K.sym}</span><span class="place-label">${placeEsc(p.n || K.name)}</span></div>`
                 });
                 const tm = placeTimeText(p);
-                L.marker([pt.lat, pt.lon], { icon, zIndexOffset: 500 })
+                L.marker(p.d > 150 ? [p.lat, p.lon] : [pt.lat, pt.lon], { icon, zIndexOffset: 500 }) // 경로에서 먼 곳(해외)은 실제 위치에
                     .bindPopup(`<div style="font-size:12px;line-height:1.5"><b>${K.sym} ${placeEsc(p.n || K.name)}</b> <span style="color:#6b7280">${K.name}</span><br>` +
                         (p.e != null ? `고도 ${p.e} m<br>` : '') + (tm ? `${tm} 통과 · ` : '') + `출발 후 ${((pt.cumDist || 0) / 1000).toFixed(1)} km<br>` +
                         `<span style="color:#6b7280">경로에서 ${p.d} m · OpenStreetMap</span></div>`)
@@ -2243,12 +2245,12 @@
                 const shown = route._places.filter((p) => !placeKindOff.has(p.k));
                 body = chips + '<div class="space-y-1 max-h-72 overflow-y-auto pr-1">' + shown.map((p) => {
                     const K = PLACE_KIND[p.k] || PLACE_KIND.peak, pt = route.points[p.i], tm = placeTimeText(p);
-                    return `<div class="flex justify-between text-xs"><span><span style="color:${K.color}">${K.sym}</span> <span class="text-white">${placeEsc(p.n || K.name)}</span>${p.e != null ? ` <span class="text-gray-500">${p.e}m</span>` : ''}</span><span class="text-gray-400">${tm ? tm + ' · ' : ''}${((pt.cumDist || 0) / 1000).toFixed(1)}km</span></div>`;
+                    return `<div class="flex justify-between text-xs"><span><span style="color:${K.color}">${K.sym}</span> <span class="text-white">${placeEsc(p.n || K.name)}</span>${p.e != null ? ` <span class="text-gray-500">${p.e}m</span>` : ''}${p.d > 300 ? ` <span class="text-gray-500">↔${(p.d / 1000).toFixed(1)}km</span>` : ''}</span><span class="text-gray-400 shrink-0">${tm ? tm + ' · ' : ''}${((pt.cumDist || 0) / 1000).toFixed(1)}km</span></div>`;
                 }).join('') + '</div>';
             }
             const prog = (st === 'loading' && route && route._places && route._places.length) ? `<div class="text-[10px] text-sky-300/90 mt-1">나머지 지명을 계속 받는 중… (${placeEsc(route._placesProg || '')} 묶음)</div>` : '';
             const warn = prog + ((st !== 'error' && route && route._placesErr) ? `<div class="text-[10px] text-amber-300/90 break-words mt-1">${placeEsc(route._placesErr)}</div>` : '');
-            box.innerHTML = `<div class="flex justify-between items-center mb-1"><span class="text-gray-300 font-bold">지나간 곳</span>${st === 'loading' ? '' : btn}</div>${body}${warn}<div class="text-[10px] text-gray-500 mt-1">${route && route.points && route.points.length && !isKR(route.points[0].lat, route.points[0].lon) ? '봉우리·고개·야영지·대피소·호수·트레일헤드·식수·폭포 등 (OpenStreetMap, 경로 주변 100~600 m)' : `봉우리·고개·대피소 (OpenStreetMap, 경로 ${PLACE_MATCH_M} m 이내)`}</div>`;
+            box.innerHTML = `<div class="flex justify-between items-center mb-1"><span class="text-gray-300 font-bold">지나간 곳</span>${st === 'loading' ? '' : btn}</div>${body}${warn}<div class="text-[10px] text-gray-500 mt-1">${route && route.points && route.points.length && !isKR(route.points[0].lat, route.points[0].lon) ? '봉우리·고개·야영지·대피소·호수·트레일헤드·식수·폭포 등 (OpenStreetMap, 경로 주변 최대 3 km)' : `봉우리·고개·대피소 (OpenStreetMap, 경로 ${PLACE_MATCH_M} m 이내)`}</div>`;
         }
         // 고도 그래프에 지명 표시 (drawGraph 에서 호출)
         const GRAPH_PLACES_KEY = 'gpx_graph_places';
@@ -2267,7 +2269,7 @@
             let lastLabelX = -Infinity;
             ctx.textAlign = 'center';
             for (const p of route._places) {
-                if (placeKindOff.has(p.k) || p.k === 'water' || p.k === 'meadow' || p.k === 'place' || (!p.n && p.k !== 'camp')) continue; // 그래프는 복잡해서 식수·초원·마을 이름은 뺀다
+                if (placeKindOff.has(p.k) || p.k === 'water' || p.k === 'meadow' || p.k === 'place' || p.d > 500 || (!p.n && p.k !== 'camp')) continue; // 그래프는 복잡해서 식수·초원·마을 이름은 뺀다
                 const pt = route.points[p.i], x = getX(pt.cumDist || 0);
                 if (x < -5 || x > w + 5) continue;
                 const y = getY(pt.ele || 0), K = PLACE_KIND[p.k] || PLACE_KIND.peak;
@@ -2696,7 +2698,7 @@
             try { const zv = Number(localStorage.getItem('gpx_v3d_zoom')) || 0; V3D.zoomAdd = [0,1,2,3].includes(zv) ? zv : 0; document.getElementById('v3d-zoom').value = String(V3D.zoomAdd); } catch (e) {}
             V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
             // 지나간 주요 지명(봉우리·고개·대피소): 경로 위 위치(거리)와 함께
-            V3D.places = (route._places || []).filter(p => p.n && ['peak', 'pass', 'hut', 'shelter', 'waterfall', 'lake', 'camp'].includes(p.k)).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
+            V3D.places = (route._places || []).filter(p => p.n && p.d <= 700 && ['peak', 'pass', 'hut', 'shelter', 'waterfall', 'lake', 'camp'].includes(p.k)).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
             // 내가 찍은 웨이포인트도 경로 150m 안이면 붉은 ▲로 함께 띄운다 (같은 이름 지명이 가까이 있으면 웨이포인트를 쓴다)
             try {
                 const wps = measurePlaces(route.points, (await getAllWaypointsFromDB()).map(w => ({ n: w.name, k: 'wp', e: null, lat: w.lat, lon: w.lon }))).filter(w => w.d <= 150);
@@ -3195,7 +3197,7 @@
         // ===== V3D END =====
 
         // ===== PLANS BEGIN (어디갈까: 앞으로 가고 싶은 산. gpx_plans 테이블, 기록 목록과는 따로 저장) =====
-        const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,created_at,updated_at';
+        const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,days,created_at,updated_at';
         const PLAN_KMH = 4.5, PLAN_UP_MPH = 600; // 예상 이동 시간: 거리 4.5km/h + 오르막 600m/h (휴식 제외)
         let plansCache = null;
         let planForm = null; // 편집 중: { rec, gpx: 새로 고른 GPX(parseGPX 결과) | null, removeGpx: bool }
@@ -3205,6 +3207,7 @@
                 status: r.status === 'done' ? 'done' : 'want', date: r.plan_date || '',
                 prep: r.prep || '', note: r.note || '', gpxName: r.gpx_name || '',
                 totalDist: Number(r.total_dist) || 0, totalAscent: Number(r.total_ascent) || 0, totalDescent: Number(r.total_descent) || 0,
+                days: Array.isArray(r.days) && r.days.length > 1 ? r.days : null,
                 createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0
             };
         }
@@ -3241,9 +3244,9 @@
                 plan_date: rec.date || null, prep: rec.prep || null, note: rec.note || null,
                 created_at: rec.createdAt || now, updated_at: now
             };
-            if (gpx === null) Object.assign(row, { gpx_name: null, points: null, overview: null, total_dist: 0, total_ascent: 0, total_descent: 0 });
+            if (gpx === null) Object.assign(row, { gpx_name: null, points: null, overview: null, total_dist: 0, total_ascent: 0, total_descent: 0, days: null });
             else if (gpx) Object.assign(row, {
-                gpx_name: gpx.name, points: await encodePoints(JSON.stringify(gpx.points)), overview: makeOverview(gpx.points),
+                days: gpx.days || null, gpx_name: gpx.name, points: await encodePoints(JSON.stringify(gpx.points)), overview: makeOverview(gpx.points),
                 total_dist: gpx.totalDist || 0, total_ascent: gpx.totalAscent || 0, total_descent: gpx.totalDescent || 0
             });
             await sbFetch('gpx_plans?on_conflict=user_id,id', {
@@ -3251,8 +3254,8 @@
             });
             // 이 기기 캐시도 바로 고친다 (목록·점 데이터·요약선)
             const local = Object.assign({}, rec, { id, updatedAt: now, createdAt: row.created_at });
-            if (gpx === null) Object.assign(local, { gpxName: '', totalDist: 0, totalAscent: 0, totalDescent: 0 });
-            else if (gpx) Object.assign(local, { gpxName: gpx.name, totalDist: gpx.totalDist || 0, totalAscent: gpx.totalAscent || 0, totalDescent: gpx.totalDescent || 0 });
+            if (gpx === null) Object.assign(local, { gpxName: '', totalDist: 0, totalAscent: 0, totalDescent: 0, days: null });
+            else if (gpx) Object.assign(local, { days: gpx.days || null, gpxName: gpx.name, totalDist: gpx.totalDist || 0, totalAscent: gpx.totalAscent || 0, totalDescent: gpx.totalDescent || 0 });
             delete local.deleted;
             if (!plansCache) plansCache = ((await lcGet('plans')) || {}).list || [];
             plansCache = [local].concat(plansCache.filter(x => x.id !== id));
@@ -3328,14 +3331,16 @@
                         <div class="flex items-center gap-2"><span class="font-bold text-white truncate">${planEsc(p.mountain)}</span>${dd && p.status !== 'done' ? `<span class="text-[10px] px-1.5 py-0.5 rounded ${ddCls} shrink-0">${dd}</span>` : ''}</div>
                         ${p.course ? `<div class="text-xs text-gray-300 truncate">${planEsc(p.course)}</div>` : ''}
                         ${p.date ? `<div class="text-xs text-amber-300 mt-0.5">📅 ${planDateText(p.date)}</div>` : ''}
-                        ${gpx}
+                        ${gpx}${p.days ? `<div class="text-[11px] text-emerald-300">🗓 ${p.days.length}일 일정</div>` : ''}
                         ${memo ? `<div class="text-[11px] text-gray-500 truncate mt-0.5">${planEsc(memo)}</div>` : ''}
                     </button>
                     <button onclick="openPlanForm(${p.id})" class="px-3 text-gray-400 hover:text-white border-l border-gray-700" title="수정" aria-label="수정">✎</button>
                 </div>`;
             };
             body.innerHTML = `
-                <button onclick="openPlanForm()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold mb-3 active:scale-95 transition">+ 가고 싶은 산 추가</button>
+                <div class="flex gap-2 mb-3"><button onclick="openPlanForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold active:scale-95 transition">+ 가고 싶은 산 추가</button>
+                ${want.filter(p => p.gpxName).length >= 2 ? `<button onclick="openPlanMerge()" class="px-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg text-sm font-bold active:scale-95 transition" title="여러 날로 나뉜 경로를 하나로">🔗 합치기</button>` : ''}</div>
+                ${planMergeGroups(want).map(g => `<button onclick="openPlanMerge('${planEsc(g.key).replace(/'/g, '&#39;')}')" class="w-full text-left text-xs bg-sky-900/40 border border-sky-700 text-sky-200 rounded-lg px-3 py-2 mb-2">🔗 <b>${planEsc(g.label)}</b> ${g.items.length}개가 이어지는 경로 같아요 — 하나로 합치기</button>`).join('')}
                 <div class="text-xs text-gray-400 mb-2">가고 싶은 곳 ${want.length}</div>
                 <div class="space-y-2">${want.length ? want.map(item).join('') : '<div class="text-gray-500 text-center py-4 text-xs">아직 없어요. 위 버튼으로 추가해 보세요.</div>'}</div>
                 ${done.length ? `<details class="mt-4"><summary class="text-xs text-gray-400 cursor-pointer select-none">다녀온 곳 ${done.length}</summary><div class="space-y-2 mt-2 opacity-80">${done.map(item).join('')}</div></details>` : ''}
@@ -3345,6 +3350,176 @@
             const p = (plansCache || []).find(x => x.id === id);
             if (!p) return;
             if (p.gpxName) openPlanOnMap(p); else openPlanForm(id);
+        }
+
+        // ---- 경로 합치기 (가고 싶은 곳만): A_day_1 … A_day_N 을 이어 붙여 새 계획 하나로, 원본은 삭제 ----
+        const PLAN_GAP_DRAW_M = 30;     // 이음매가 이보다 떨어져 있으면 지도에서 선을 끊어 그린다 (거리는 언제나 넣지 않음)
+        const planMergeName = p => p.mountain || (p.gpxName || '').replace(/\.gpx$/i, '');
+        // 이름 끝의 날짜 번호: "x_day_3", "x-day-3", "x day3", "x 3일차", "x_3" → { key: 'x', n: 3 }
+        function planDayKey(p) {
+            const nm = planMergeName(p).trim();
+            const m = nm.match(/^(.*?)[\s_\-]*(?:day|일차|일)?[\s_\-]*(\d{1,3})\s*(?:일차|일)?$/i);
+            if (!m || !m[1].trim()) return null;
+            return { key: m[1].trim().replace(/[\s_\-]+$/, ''), n: Number(m[2]) };
+        }
+        function planMergeGroups(want) {
+            const g = new Map();
+            want.filter(p => p.gpxName && !p.days).forEach(p => { const k = planDayKey(p); if (k) (g.get(k.key) || g.set(k.key, []).get(k.key)).push(p); });
+            return [...g].filter(([, a]) => a.length >= 2).map(([key, items]) => ({ key, label: key, items: items.sort((a, b) => planDayKey(a).n - planDayKey(b).n) }));
+        }
+        const planNatCmp = (a, b) => { const x = planDayKey(a), y = planDayKey(b); return x && y && x.key === y.key ? x.n - y.n : planMergeName(a).localeCompare(planMergeName(b), 'ko', { numeric: true }); };
+        function openPlanMerge(groupKey) {
+            const want = (plansCache || []).filter(p => p.status !== 'done' && p.gpxName);
+            let ids = [];
+            if (groupKey) { const g = planMergeGroups(want).find(x => x.key === groupKey); if (g) ids = g.items.map(p => p.id); }
+            planForm = { merge: true, ids, rev: {}, pts: {}, name: groupKey || '' };
+            renderPlanMerge();
+            ids.forEach(planMergeLoad);
+        }
+        async function planMergeLoad(id) {
+            const f = planForm; if (!f || !f.merge || f.pts[id]) return;
+            f.pts[id] = 'loading';
+            try { f.pts[id] = await getPlanPoints(id) || []; } catch (e) { f.pts[id] = { err: e.message }; }
+            if (planForm === f) { planMergeAutoRev(); renderPlanMerge(); }
+        }
+        // 앞 날의 끝이 이번 날의 '끝'에 훨씬 가까우면 거꾸로 그려진 것으로 보고 뒤집는다 (한 번만, 사용자가 바꾸면 그대로)
+        function planMergeAutoRev() {
+            const f = planForm; if (!f) return;
+            for (let k = 1; k < f.ids.length; k++) {
+                const id = f.ids[k], a = planMergeDayPts(f.ids[k - 1]), b = f.pts[id];
+                if (!a || !Array.isArray(b) || !b.length || f.rev[id] !== undefined) continue;
+                const e = a[a.length - 1], dS = getDistance(e.lat, e.lon, b[0].lat, b[0].lon), dE = getDistance(e.lat, e.lon, b[b.length - 1].lat, b[b.length - 1].lon);
+                f.rev[id] = dS > 200 && dE < dS / 3 ? 'auto' : false;
+            }
+        }
+        function planMergeDayPts(id) {
+            const f = planForm, p = f && f.pts[id];
+            if (!Array.isArray(p) || !p.length) return null;
+            return f.rev[id] ? p.slice().reverse() : p;
+        }
+        function planMergeToggle(id) {
+            const f = planForm; if (!f) return;
+            const i = f.ids.indexOf(id);
+            if (i >= 0) f.ids.splice(i, 1); else { f.ids.push(id); f.ids.sort((a, b) => planNatCmp(planById(a), planById(b))); planMergeLoad(id); }
+            if (!f.name && f.ids.length) { const k = planDayKey(planById(f.ids[0])); f.name = k ? k.key : planMergeName(planById(f.ids[0])); }
+            renderPlanMerge();
+        }
+        const planById = id => (plansCache || []).find(x => x.id === id);
+        function planMergeMove(id, d) { const f = planForm, a = f.ids, i = a.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; renderPlanMerge(); }
+        function planMergeFlip(id) { const f = planForm; f.rev[id] = !f.rev[id]; renderPlanMerge(); }
+        // 이어 붙이기: 날마다 거리는 따로 재고 이음매 거리는 넣지 않는다. 오르막·내리막도 날마다 계산해 더한다.
+        function planMergeBuild(f) {
+            const out = [], days = [];
+            let cum = 0, asc = 0, desc = 0;
+            const dayArrs = f.ids.map(planMergeDayPts);
+            // 시간: 모든 날에 시간이 있고 앞뒤가 맞을 때만 남긴다
+            let keepTime = dayArrs.every(a => a && a[0].time && a[a.length - 1].time);
+            for (let k = 1; keepTime && k < dayArrs.length; k++) if (dayArrs[k][0].time < dayArrs[k - 1][dayArrs[k - 1].length - 1].time) keepTime = false;
+            if (dayArrs.some(a => a && a.length > 1 && f.rev[f.ids[dayArrs.indexOf(a)]])) keepTime = false;
+            dayArrs.forEach((a, k) => {
+                const start = out.length, c0 = cum;
+                const gap = k ? getDistance(out[out.length - 1].lat, out[out.length - 1].lon, a[0].lat, a[0].lon) : 0;
+                a.forEach((p, j) => {
+                    if (j) cum += getDistance(a[j - 1].lat, a[j - 1].lon, p.lat, p.lon);
+                    const q = { lat: p.lat, lon: p.lon, ele: p.ele || 0, time: keepTime ? p.time : null, cumDist: cum, speed: 0, gradient: 0 };
+                    if (k && !j && gap > PLAN_GAP_DRAW_M) q.brk = 1;
+                    out.push(q);
+                });
+                const ad = calcAscentDescentFromPoints(out.slice(start)); asc += ad.asc; desc += ad.desc;
+                days.push({ i: start, n: planMergeName(planById(f.ids[k])), km: +((cum - c0) / 1000).toFixed(2), gap: Math.round(gap) });
+            });
+            return { points: out, totalDist: cum, totalAscent: asc, totalDescent: desc, days };
+        }
+        function renderPlanMerge() {
+            const f = planForm; if (!f || !f.merge) return;
+            document.getElementById('plans-title').textContent = '🔗 경로 합치기';
+            const want = (plansCache || []).filter(p => p.status !== 'done' && p.gpxName).sort(planNatCmp);
+            const body = document.getElementById('plans-body');
+            const sel = f.ids.map(planById).filter(Boolean);
+            const loaded = sel.every(p => Array.isArray(f.pts[p.id]) && f.pts[p.id].length > 1);
+            const anyErr = sel.find(p => f.pts[p.id] && f.pts[p.id].err);
+            let rows = '', tot = 0, up = 0;
+            sel.forEach((p, k) => {
+                const a = planMergeDayPts(p.id), prev = k ? planMergeDayPts(sel[k - 1].id) : null;
+                let gap = '';
+                if (a && prev) {
+                    const e = prev[prev.length - 1], d = getDistance(e.lat, e.lon, a[0].lat, a[0].lon);
+                    gap = d > PLAN_GAP_DRAW_M ? `<div class="text-[11px] ${d > 500 ? 'text-amber-300' : 'text-gray-400'} pl-7">↕ 앞 날 끝과 ${d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm'} 떨어짐 (끊긴 채로, 거리에 안 넣음)${d > 500 ? ' ⚠' : ''}</div>` : '';
+                }
+                tot += p.totalDist || 0; up += p.totalAscent || 0;
+                const st = f.pts[p.id], stTxt = st === 'loading' ? ' · 불러오는 중' : st && st.err ? ' · 불러오기 실패' : '';
+                rows += gap + `<div class="flex items-center gap-1.5 bg-gray-800 rounded-lg px-2 py-1.5">
+                    <span class="w-5 text-center text-emerald-300 font-bold text-xs">${k + 1}</span>
+                    <div class="flex-1 min-w-0"><div class="text-sm text-white truncate">${planEsc(planMergeName(p))}</div>
+                        <div class="text-[11px] text-gray-400">${(p.totalDist / 1000).toFixed(1)}km · ↑${Math.round(p.totalAscent)}m${stTxt}${f.rev[p.id] ? ` · <span class="text-amber-300">방향 뒤집음${f.rev[p.id] === 'auto' ? '(자동)' : ''}</span>` : ''}</div></div>
+                    <button onclick="planMergeFlip(${p.id})" class="text-xs px-1.5 text-gray-300" title="방향 뒤집기">⇅</button>
+                    <button onclick="planMergeMove(${p.id},-1)" class="text-xs px-1.5 text-gray-300" ${k ? '' : 'disabled style="opacity:.3"'}>▲</button>
+                    <button onclick="planMergeMove(${p.id},1)" class="text-xs px-1.5 text-gray-300" ${k < sel.length - 1 ? '' : 'disabled style="opacity:.3"'}>▼</button>
+                    <button onclick="planMergeToggle(${p.id})" class="text-xs px-1.5 text-gray-400" title="빼기">✕</button></div>`;
+            });
+            const rest = want.filter(p => !f.ids.includes(p.id));
+            body.innerHTML = `
+                <div class="text-[11px] text-gray-400 mb-2">합칠 경로를 고르고 순서를 확인하세요. 합친 뒤 <b class="text-red-300">원본은 삭제</b>됩니다. 날짜 경계는 지도·고도 그래프에 표시돼요.</div>
+                <div class="text-xs text-gray-300 mb-1">합칠 순서 ${sel.length}개</div>
+                <div class="space-y-1 mb-2">${rows || '<div class="text-gray-500 text-xs py-2 text-center">아래에서 경로를 골라 주세요</div>'}</div>
+                ${sel.length ? `<div class="text-xs text-sky-300 mb-3">합계 약 ${(tot / 1000).toFixed(1)}km · ↑${Math.round(up)}m · ${sel.length}일</div>` : ''}
+                <label class="block text-xs text-gray-300 mb-1">합친 경로 이름</label>
+                <input id="plan-merge-name" value="${planEsc(f.name)}" oninput="planForm && (planForm.name = this.value)" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white mb-3">
+                <div class="flex gap-2 mb-4">
+                    <button onclick="renderPlanList()" class="flex-1 bg-gray-700 text-white py-2.5 rounded-lg text-sm">취소</button>
+                    <button onclick="submitPlanMerge()" class="flex-[2] bg-emerald-600 text-white py-2.5 rounded-lg text-sm font-bold disabled:opacity-40" ${sel.length >= 2 && loaded && !anyErr ? '' : 'disabled'}>합치기 (원본 ${sel.length}개 삭제)</button>
+                </div>
+                ${rest.length ? `<div class="text-xs text-gray-400 mb-1">더 고르기</div><div class="space-y-1">${rest.map(p => `<button onclick="planMergeToggle(${p.id})" class="w-full text-left bg-gray-800/60 border border-gray-700 rounded-lg px-3 py-1.5"><div class="text-sm text-gray-200 truncate">＋ ${planEsc(planMergeName(p))}</div><div class="text-[11px] text-gray-500">${(p.totalDist / 1000).toFixed(1)}km${p.days ? ` · ${p.days.length}일 일정` : ''}</div></button>`).join('')}</div>` : ''}`;
+        }
+        async function submitPlanMerge() {
+            const f = planForm; if (!f || !f.merge || f.ids.length < 2 || f.busy) return;
+            const name = (f.name || '').trim() || '합친 경로';
+            const sel = f.ids.map(planById).filter(Boolean);
+            if (!confirm(`${sel.length}개를 "${name}"(으)로 합치고 원본 ${sel.length}개를 삭제할까요?`)) return;
+            f.busy = true;
+            const g = planMergeBuild(f);
+            const first = sel[0];
+            const join = k => [...new Set(sel.map(p => (p[k] || '').trim()).filter(Boolean))].join('\n');
+            let newId;
+            try {
+                newId = await savePlan({ mountain: name, course: '', status: 'want', date: (sel.find(p => p.date) || {}).date || '', prep: join('prep'), note: join('note') },
+                    { name: name + '.gpx', points: g.points, totalDist: g.totalDist, totalAscent: g.totalAscent, totalDescent: g.totalDescent, days: g.days });
+            } catch (e) { f.busy = false; showToast('합치기 실패: ' + e.message); return; }
+            // 새 계획이 저장된 뒤에만 원본을 지운다
+            let fail = 0;
+            for (const p of sel) { try { await deletePlanFromDB(p.id); } catch (e) { fail++; } }
+            showToast(fail ? `합쳤습니다. 원본 ${fail}개는 지우지 못했습니다` : `${sel.length}개를 하나로 합쳤습니다 (${(g.totalDist / 1000).toFixed(1)}km)`);
+            renderPlanList();
+            if (isShowAllMode) renderPlanOverlay();
+            return newId;
+        }
+
+        // ---- 날짜 경계 표시 (합친 계획) ----
+        const planDayLayer = L.layerGroup().addTo(map);
+        function renderPlanDays() {
+            planDayLayer.clearLayers();
+            const r = currentRouteData, days = r && !isShowAllMode && r._plan && r._plan.days;
+            if (!days) return;
+            days.forEach((d, k) => {
+                const p = r.points[d.i]; if (!p) return;
+                L.marker([p.lat, p.lon], { zIndexOffset: 600, icon: L.divIcon({ className: 'bg-transparent border-none', iconSize: [0, 0], iconAnchor: [0, 0],
+                    html: `<div style="position:absolute;transform:translate(-50%,-50%);background:#047857;color:#fff;font:700 10px sans-serif;padding:1px 5px;border-radius:9px;border:1.5px solid #fff;white-space:nowrap;box-shadow:0 1px 3px #0008">D${k + 1}</div>` }) })
+                    .bindPopup(`<div style="font-size:12px;line-height:1.5"><b>${k + 1}일차 시작</b><br>${placeEsc(d.n || '')}<br>${d.km != null ? d.km.toFixed(1) + ' km' : ''}${d.gap > PLAN_GAP_DRAW_M ? `<br><span style="color:#6b7280">앞 날 끝과 ${d.gap} m 떨어짐</span>` : ''}</div>`)
+                    .addTo(planDayLayer);
+            });
+        }
+        function drawGraphDays(getX, h, w) {
+            const r = currentRouteData, days = r && r._plan && r._plan.days;
+            if (!days) return;
+            ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(52,211,153,0.7)'; ctx.lineWidth = 1;
+            ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'left';
+            days.forEach((d, k) => {
+                const p = r.points[d.i]; if (!p) return;
+                const x = getX(p.cumDist || 0); if (x < 0 || x > w) return;
+                if (k) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+                ctx.fillStyle = '#34d399'; ctx.fillText('D' + (k + 1), x + 2, 9);
+            });
+            ctx.restore();
         }
 
         // ---- 지도에서 보기 ----
@@ -3362,6 +3537,7 @@
         }
         function updatePlanBanner() {
             renderPlanOverlay();
+            renderPlanDays();
             const el = document.getElementById('plan-banner');
             if (!el) return;
             const p = currentRouteData && !isShowAllMode ? currentRouteData._plan : null;
@@ -3989,6 +4165,10 @@
             for (let i = 1; i < route.points.length; i++) {
                 let pt = route.points[i];
                 let color = getGradientColor(pt.gradient || 0);
+                if (pt.brk) { // 합친 계획의 이음매: 선을 끊는다
+                    if (curSegment.length > 1) segments.push(L.polyline(curSegment.map(p => [p.lat, p.lon]), { color: curColor, weight: 6, cursor: 'pointer' }));
+                    curSegment = [pt]; curColor = color; continue;
+                }
                 curSegment.push(pt);
                 
                 if (color !== curColor || i === route.points.length - 1) {
@@ -4265,6 +4445,7 @@
             }
 
             drawGraphPlaces(getX, getY, w);
+            drawGraphDays(getX, h, w);
 
             ctx.fillStyle = '#9ca3af'; ctx.font = '10px sans-serif';
             const fmtKm = d => gZoomed ? `${(d/1000).toFixed(vSpan < 3000 ? 2 : 1)}km` : (d === 0 ? '0km' : `${(d/1000).toFixed(1)}km`);

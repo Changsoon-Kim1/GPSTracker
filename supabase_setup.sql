@@ -129,3 +129,6 @@ alter table public.gpx_mountains enable row level security;
 drop policy if exists "own rows" on public.gpx_mountains;
 create policy "own rows" on public.gpx_mountains for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 어디갈까: 합친 경로의 날짜 경계 (v0.7.9). [{i: 시작 점 번호, n: 원래 이름, km, gap: 앞 날 끝과 떨어진 m}]
+alter table public.gpx_plans add column if not exists days jsonb;
