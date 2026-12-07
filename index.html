@@ -482,7 +482,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.5';
+        const APP_VERSION = 'v0.7.6';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -1847,8 +1847,21 @@
             pass:    { sym: '◆', color: '#34d399', name: '고개' },
             hut:     { sym: '⌂', color: '#60a5fa', name: '대피소' },
             shelter: { sym: '⌂', color: '#93c5fd', name: '쉼터' },
-            waterfall: { sym: '≋', color: '#38bdf8', name: '폭포' }
+            waterfall: { sym: '≋', color: '#38bdf8', name: '폭포' },
+            // 해외 경로(대한민국 밖)에서만 받는 종류. z = 이 지도 레벨부터 표시 (없으면 13)
+            camp:      { sym: '⛺', color: '#fb923c', name: '야영지', z: 12, foreign: 1 },
+            ranger:    { sym: '⌂', color: '#fda4af', name: '관리소', z: 12, foreign: 1 },
+            lake:      { sym: '◍', color: '#7dd3fc', name: '호수', z: 13, foreign: 1 },
+            meadow:    { sym: '❋', color: '#86efac', name: '초원', z: 14, foreign: 1 },
+            trailhead: { sym: '⚑', color: '#f472b6', name: '트레일헤드', z: 13, foreign: 1 },
+            water:     { sym: '💧', color: '#67e8f9', name: '식수·샘', z: 14, foreign: 1 },
+            place:     { sym: '•', color: '#d1d5db', name: '지명', z: 13, foreign: 1 }
         };
+        // 대한민국 안인지 (대략). 해외 경로만 야영지·호수·트레일헤드 같은 종류를 더 받는다
+        const isKR = (lat, lon) => lat >= 33.0 && lat <= 38.7 && lon >= 124.5 && lon <= 131.9 && !(lat < 34.9 && lon > 129.0);
+        const PLACE_MATCH_FOREIGN = { pass: 150, hut: 300, shelter: 300, camp: 500, ranger: 300, trailhead: 300, lake: 600, meadow: 500, water: 100, waterfall: 300, place: 500 };
+        const placeMatchLimit = (it) => isKR(it.lat, it.lon) ? PLACE_MATCH_M : (PLACE_MATCH_FOREIGN[it.k] || PLACE_MATCH_M);
+        const placeKindOff = (() => { try { return new Set(JSON.parse(localStorage.getItem('gpx_place_off') || '[]')); } catch (e) { return new Set(); } })();
         const PLACE_ICON_MIN_ZOOM = 13, PLACE_LABEL_MIN_ZOOM = 13;
         const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
         const placeLayerGroup = L.layerGroup().addTo(map);
@@ -1862,12 +1875,30 @@
             if (tags.waterway === 'waterfall' || tags.natural === 'waterfall') return 'waterfall';
             return null;
         }
+        // 해외용: 위 종류에 야영지·관리소·식수·호수·초원·트레일헤드·마을 이름을 더한다
+        function placeKindOfExt(t) {
+            if (t.tourism === 'camp_site') return 'camp';
+            if (t.tourism === 'wilderness_hut' || t.tourism === 'alpine_hut') return 'hut';
+            if (t.amenity === 'ranger_station') return 'ranger';
+            if (t.amenity === 'drinking_water' || t.natural === 'spring') return 'water';
+            if (t.natural === 'peak' || t.natural === 'volcano') return 'peak';
+            if (t.natural === 'saddle' || t.mountain_pass === 'yes') return 'pass';
+            if (t.amenity === 'shelter') return 'shelter';
+            if (t.waterway === 'waterfall' || t.natural === 'waterfall') return 'waterfall';
+            if (t.natural === 'water') return /^(river|canal|stream|stream_pool|reflecting_pool|basin|moat|wastewater|ditch)$/.test(t.water || '') ? null : 'lake';
+            if (t.landuse === 'meadow' || t.natural === 'grassland') return 'meadow';
+            if (t.highway === 'trailhead') return 'trailhead';
+            if (t.place) return 'place';
+            return null;
+        }
         // ---- 지명 공용 저장소 (gpx_places + gpx_place_cells) ----
         // 지명은 경로마다 따로 받지 않고 한 저장소에 모은다. 지역을 약 1.1km 격자 칸으로 나눠, 이미 받은 칸은 다시 묻지 않는다.
         // 그래서 같은 지역을 지나는 다른 경로는 서버(Overpass)에 묻지 않고 바로 지명이 나온다.
         const CELL_LAT = 0.01, CELL_LON = 0.0125, PLACE_BUF_M = 520;
         // 받는 지명 종류가 바뀐 때(폭포 추가). 이보다 먼저 받은 칸은 한 번 더 받아 새 종류를 채운다.
-        const PLACE_SCHEMA_TS = Date.parse('2026-12-01T07:40:00Z'), PLACE_SCHEMA_V = 2;
+        const PLACE_SCHEMA_TS = Date.parse('2026-12-01T07:40:00Z'), PLACE_SCHEMA_V = 3;
+        // 해외 칸은 야영지·호수 등을 더 받기 시작한 이후에 받은 것만 인정 (그 전에 받은 해외 칸은 한 번 더 받는다)
+        const PLACE_EXT_TS = Date.parse('2026-12-07T05:00:00Z');
         function cellBounds(k) { const [a, b] = k.split('_').map(Number); return { s: a * CELL_LAT, n: (a + 1) * CELL_LAT, w: b * CELL_LON, e: (b + 1) * CELL_LON }; }
         // 경로에서 PLACE_BUF_M 안에 걸치는 칸들 (경로 순서)
         function routeCells(pts) {
@@ -1889,8 +1920,8 @@
             const have = new Set();
             for (let i = 0; i < keys.length; i += 150) {
                 const part = keys.slice(i, i + 150).map((k) => `"${k}"`).join(',');
-                const r = await sbFetch(`gpx_place_cells?select=cell&cell=in.(${part})&fetched_at=gte.${PLACE_SCHEMA_TS}`);
-                (await r.json()).forEach((row) => have.add(row.cell));
+                const r = await sbFetch(`gpx_place_cells?select=cell,fetched_at&cell=in.(${part})&fetched_at=gte.${PLACE_SCHEMA_TS}`);
+                (await r.json()).forEach((row) => { const c = cellBounds(row.cell); if (isKR((c.s + c.n) / 2, (c.w + c.e) / 2) || Number(row.fetched_at) >= PLACE_EXT_TS) have.add(row.cell); });
             }
             return have;
         }
@@ -1898,8 +1929,15 @@
             let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
             for (const p of pts) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
             const m = 0.007;
-            const r = await sbFetch(`gpx_places?select=osm_key,name,kind,ele,lat,lon&lat=gte.${(s - m).toFixed(5)}&lat=lte.${(n + m).toFixed(5)}&lon=gte.${(w - m).toFixed(5)}&lon=lte.${(e + m).toFixed(5)}&limit=5000`);
-            return (await r.json()).map((x) => ({ key: x.osm_key, n: x.name, k: x.kind, e: x.ele, lat: Number(x.lat), lon: Number(x.lon) }));
+            // 서버는 한 번에 1000개까지만 주므로 나눠서 받는다 (긴 해외 경로는 수천 곳)
+            const out = [];
+            for (let off = 0; off < 60000; off += 1000) {
+                const r = await sbFetch(`gpx_places?select=osm_key,name,kind,ele,lat,lon&lat=gte.${(s - m).toFixed(5)}&lat=lte.${(n + m).toFixed(5)}&lon=gte.${(w - m).toFixed(5)}&lon=lte.${(e + m).toFixed(5)}&order=osm_key&limit=1000&offset=${off}`);
+                const rows = await r.json();
+                rows.forEach((x) => out.push({ key: x.osm_key, n: x.name, k: x.kind, e: x.ele, lat: Number(x.lat), lon: Number(x.lon) }));
+                if (rows.length < 1000) break;
+            }
+            return out;
         }
         async function storeSave(items, cells) {
             const ses = await getFreshSession(), now = Date.now();
@@ -1913,8 +1951,20 @@
             }
         }
         // 한 직사각형(bb = "s,w,n,e") 안의 지명을 Overpass 서버 여러 곳에 동시에 묻고 먼저 성공한 답을 쓴다
-        async function fetchOverpassBox(bb) {
-            const q = `[out:json][timeout:25];(` +
+        async function fetchOverpassBox(bb, ext) {
+            const q = ext ? `[out:json][timeout:60];(` +
+                `nwr["tourism"~"^(camp_site|wilderness_hut|alpine_hut)$"](${bb});` +
+                `nwr["amenity"~"^(ranger_station|drinking_water)$"](${bb});` +
+                `nwr["amenity"="shelter"]["shelter_type"!~"public_transport"](${bb});` +
+                `node["natural"~"^(peak|volcano|saddle)$"]["name"](${bb});` +
+                `node["natural"="spring"](${bb});` +
+                `nwr["mountain_pass"="yes"]["name"](${bb});` +
+                `nwr["natural"="water"]["name"]["water"!~"^(river|canal|stream|stream_pool|reflecting_pool|basin|moat|wastewater|ditch)$"](${bb});` +
+                `nwr["landuse"="meadow"]["name"](${bb});nwr["natural"="grassland"]["name"](${bb});` +
+                `node["highway"="trailhead"](${bb});` +
+                `nwr["waterway"="waterfall"](${bb});nwr["natural"="waterfall"](${bb});` +
+                `node["place"]["name"](${bb});` +
+                `);out center tags;` : `[out:json][timeout:25];(` +
                 `nwr["natural"~"^(peak|volcano|saddle)$"]["name"](${bb});` +
                 `nwr["mountain_pass"="yes"]["name"](${bb});` +
                 `nwr["tourism"~"^(alpine_hut|wilderness_hut)$"]["name"](${bb});` +
@@ -1924,17 +1974,18 @@
             const errs = [];
             const one = async (url) => {
                 const ctl = new AbortController();
-                const timer = setTimeout(() => ctl.abort(), 28000);
+                const timer = setTimeout(() => ctl.abort(), ext ? 65000 : 28000);
                 const host = url.replace(/^https:\/\/([^/]+).*/, '$1');
                 try {
                     const res = await fetch(url + '?data=' + encodeURIComponent(q), { signal: ctl.signal });
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     const j = await res.json();
                     return (j.elements || []).map((el) => {
-                        const t = el.tags || {}, k = placeKindOf(t);
+                        const t = el.tags || {}, k = ext ? placeKindOfExt(t) : placeKindOf(t);
                         const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
                         const ele = parseFloat(String(t.ele || '').replace(',', '.'));
-                        return k && lat != null && lon != null ? { key: el.type + el.id, n: t['name:ko'] || t.name, k, e: isFinite(ele) ? Math.round(ele) : null, lat: +(+lat).toFixed(6), lon: +(+lon).toFixed(6) } : null;
+                        const nm = t['name:ko'] || t.name || (ext ? t['name:en'] : '') || '';
+                        return k && lat != null && lon != null && (nm || (ext && k !== 'peak' && k !== 'pass' && k !== 'lake' && k !== 'place')) ? { key: el.type + el.id, n: nm, k, e: isFinite(ele) ? Math.round(ele) : null, lat: +(+lat).toFixed(6), lon: +(+lon).toFixed(6) } : null;
                     }).filter(Boolean);
                 } catch (err) {
                     const msg = err && err.name === 'AbortError' ? '시간 초과' : (err && err.message || String(err));
@@ -1947,9 +1998,14 @@
             catch (e) { throw new Error(errs.join(' / ') || '지명 서버 응답 없음'); }
         }
         // 아직 안 받은 칸들을 경로 순서대로 8칸씩 묶어 그 범위를 묻고, 받은 지명과 칸을 저장소에 넣는다
-        async function fillCells(missing) {
-            const groups = [];
-            for (let i = 0; i < missing.length; i += 8) groups.push(missing.slice(i, i + 8));
+        async function fillCells(missing, onProg) {
+            // 해외 칸은 종류가 많아 한 번에 더 넓게(24칸) 묻고, 대한민국 칸은 예전처럼 8칸씩
+            const kr = [], fo = [], groups = [];
+            missing.forEach((k) => { const c = cellBounds(k); (isKR((c.s + c.n) / 2, (c.w + c.e) / 2) ? kr : fo).push(k); });
+            for (let i = 0; i < kr.length; i += 8) groups.push(kr.slice(i, i + 8));
+            for (let i = 0; i < fo.length; i += 24) groups.push(fo.slice(i, i + 24));
+            groups.forEach((g) => { g.ext = g.some((k) => { const c = cellBounds(k); return !isKR((c.s + c.n) / 2, (c.w + c.e) / 2); }); });
+            let doneN = 0;
             const got = [], errs = [];
             let next = 0, failed = 0, saveErr = '';
             const worker = async () => {
@@ -1958,13 +2014,14 @@
                     let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
                     g.forEach((k) => { const c = cellBounds(k); s = Math.min(s, c.s); w = Math.min(w, c.w); n = Math.max(n, c.n); e = Math.max(e, c.e); });
                     try {
-                        const items = await fetchOverpassBox(`${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`);
+                        const items = await fetchOverpassBox(`${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`, g.ext);
                         got.push(...items);
                         // 묻은 직사각형 안의 칸은 모두 받은 것으로 기록
                         const cells = [];
                         for (let a = Math.round(s / CELL_LAT); a < Math.round(n / CELL_LAT); a++) for (let b = Math.round(w / CELL_LON); b < Math.round(e / CELL_LON); b++) cells.push(a + '_' + b);
                         try { await storeSave(items, cells); } catch (er) { saveErr = er && er.message ? er.message : String(er); }
                     } catch (er) { failed++; errs.push(er && er.message ? er.message : String(er)); }
+                    doneN++; if (onProg) onProg(doneN, groups.length, got);
                 }
             };
             await Promise.all([worker(), worker()]);
@@ -1973,7 +2030,7 @@
         // 이미 있는 지명과 이름이 같고 100m 안이면 같은 곳으로 보고 빼고, 새 것만 돌려준다 (지명은 누적: 지우지 않는다)
         function mergeNew(have, incoming) {
             const out = [], keys = new Set(have.map((h) => h.key));
-            const near = (a, b) => a.n === b.n && Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)) < 100;
+            const near = (a, b) => a.n === b.n && a.k === b.k && Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)) < 100;
             incoming.forEach((it) => { if (!keys.has(it.key) && !have.some((h) => near(h, it)) && !out.some((o) => near(o, it))) { out.push(it); keys.add(it.key); } });
             return out;
         }
@@ -1995,23 +2052,35 @@
             loadPlaces(route, true);
         }
         // 지명마다 경로에서 가장 가까운 기록 점(i)과 거리(d, m)를 구한다
-        function measurePlaces(pts, items) {
+        // maxD(m) 안에 있는 지명만 돌려준다 (격자 색인으로 긴 경로도 빠르게)
+        function measurePlaces(pts, items, maxD) {
+            maxD = maxD || 2000;
             const cosL = Math.cos(pts[0].lat * Math.PI / 180), M = 111320, out = [];
+            const gy = maxD / M, gx = maxD / (M * cosL), grid = new Map();
+            for (let i = 0; i < pts.length; i++) {
+                const k = Math.floor(pts[i].lat / gy) + '_' + Math.floor(pts[i].lon / gx);
+                const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]);
+            }
+            const lim = maxD * maxD;
             for (const it of items) {
+                const cy = Math.floor(it.lat / gy), cx = Math.floor(it.lon / gx);
                 let best = -1, bd = Infinity;
-                for (let i = 0; i < pts.length; i++) {
-                    const dy = (pts[i].lat - it.lat) * M, dx = (pts[i].lon - it.lon) * M * cosL, d = dx * dx + dy * dy;
-                    if (d < bd) { bd = d; best = i; }
+                for (let dy0 = -1; dy0 <= 1; dy0++) for (let dx0 = -1; dx0 <= 1; dx0++) {
+                    const a = grid.get((cy + dy0) + '_' + (cx + dx0)); if (!a) continue;
+                    for (const i of a) {
+                        const dy = (pts[i].lat - it.lat) * M, dx = (pts[i].lon - it.lon) * M * cosL, d = dx * dx + dy * dy;
+                        if (d < bd) { bd = d; best = i; }
+                    }
                 }
-                if (best >= 0) out.push(Object.assign({}, it, { i: best, d: Math.round(Math.sqrt(bd)) }));
+                if (best >= 0 && bd <= lim) out.push(Object.assign({}, it, { i: best, d: Math.round(Math.sqrt(bd)) }));
             }
             return out;
         }
         // 경로 위 표시용: PLACE_MATCH_M 안. 같은 이름이 가까이 겹치면(노드/건물) 하나만.
         function matchPlaces(pts, items) {
-            const out = measurePlaces(pts, items).filter((p) => p.d <= PLACE_MATCH_M).sort((a, b) => a.d - b.d);
+            const out = measurePlaces(pts, items).filter((p) => p.d <= placeMatchLimit(p)).sort((a, b) => a.d - b.d);
             const kept = [];
-            for (const p of out) if (!kept.some((q) => q.n === p.n && Math.abs((pts[q.i].cumDist || 0) - (pts[p.i].cumDist || 0)) < 300)) kept.push(p);
+            for (const p of out) if (!kept.some((q) => q.n === p.n && q.k === p.k && Math.abs((pts[q.i].cumDist || 0) - (pts[p.i].cumDist || 0)) < 300)) kept.push(p);
             return kept.sort((a, b) => a.i - b.i);
         }
         // 지도에 이름만 표시할 봉우리: 경로에서 PLACE_MATCH_M 밖 ~ PLACE_NEAR_M 안. 이미 아이콘으로 나온 것과 겹치면 뺀다.
@@ -2027,7 +2096,7 @@
         // 경로를 열 때: 저장소에서 바로 꺼내 보여 주고, 아직 안 받은 지역(칸)만 서버에서 받아 채운다
         async function loadPlaces(route, force) {
             if (!PLACES_ENABLED || !route || !route.points || route.points.length < 2) return;
-            route._placesState = 'loading'; route._places = null; route._nearPeaks = []; route._placesErr = '';
+            route._placesState = 'loading'; route._places = null; route._nearPeaks = []; route._placesErr = ''; route._placesProg = '';
             if (currentRouteData === route) renderPlaces();
             const pts = route.points;
             const apply = (items) => {
@@ -2035,7 +2104,7 @@
                 route._nearPeaks = nearPeaks(pts, items, route._places);
                 route._placesState = 'ok';
                 if (currentRouteData === route) renderPlaces();
-                mtnOnPlaces(route, items);
+                if (isKR(pts[0].lat, pts[0].lon)) mtnOnPlaces(route, items);
             };
             const cells = routeCells(pts);
             // 이 기기에 이 경로 주변 칸이 모두 있으면 서버에 묻지 않는다
@@ -2071,9 +2140,21 @@
             const missing = force ? cells : cells.filter((k) => !have.has(k));
             if (items.length || !missing.length) apply(items);
             if (!missing.length) return;
-            if (currentRouteData === route) showToast(`주요 지명을 불러오는 중… (새 지역 ${missing.length}칸, 10~30초)`);
+            const foreignN = missing.filter((k) => { const c = cellBounds(k); return !isKR((c.s + c.n) / 2, (c.w + c.e) / 2); }).length;
+            if (currentRouteData === route) showToast(foreignN > 40 ? `해외 경로의 지명을 불러오는 중… (새 지역 ${missing.length}칸, 몇 분 걸릴 수 있어요)` : `주요 지명을 불러오는 중… (새 지역 ${missing.length}칸, 10~30초)`);
             let got;
-            try { got = await fillCells(missing); }
+            let lastApply = Date.now();
+            try {
+                got = await fillCells(missing, (d, t, gotSoFar) => {
+                    route._placesProg = d + '/' + t;
+                    // 해외 긴 경로는 몇 분 걸리므로, 받은 만큼 먼저 보여 준다
+                    if (foreignN > 40 && d < t && Date.now() - lastApply > 5000 && currentRouteData === route) {
+                        lastApply = Date.now();
+                        apply(items.concat(mergeNew(items, gotSoFar))); route._placesState = 'loading';
+                    }
+                    if (currentRouteData === route && route._placesState === 'loading') renderDetailPlaces();
+                });
+            }
             catch (e) { got = { items: [], failed: 1, total: 1, err: e && e.message ? e.message : String(e), saveErr: '' }; }
             items = items.concat(mergeNew(items, got.items));
             if (!got.saveErr && storeOk) await pcacheAdd(got.items, got.failed ? [] : missing);
@@ -2099,11 +2180,11 @@
                 const pt = route.points[p.i], K = PLACE_KIND[p.k] || PLACE_KIND.peak;
                 const icon = L.divIcon({
                     className: 'bg-transparent border-none', iconSize: [0, 0], iconAnchor: [0, 0],
-                    html: `<div class="place-mk" style="color:${K.color}"><span class="place-sym">${K.sym}</span><span class="place-label">${placeEsc(p.n)}</span></div>`
+                    html: `<div class="place-mk k-${p.k}" style="color:${K.color}"><span class="place-sym">${K.sym}</span><span class="place-label">${placeEsc(p.n || K.name)}</span></div>`
                 });
                 const tm = placeTimeText(p);
                 L.marker([pt.lat, pt.lon], { icon, zIndexOffset: 500 })
-                    .bindPopup(`<div style="font-size:12px;line-height:1.5"><b>${K.sym} ${placeEsc(p.n)}</b> <span style="color:#6b7280">${K.name}</span><br>` +
+                    .bindPopup(`<div style="font-size:12px;line-height:1.5"><b>${K.sym} ${placeEsc(p.n || K.name)}</b> <span style="color:#6b7280">${K.name}</span><br>` +
                         (p.e != null ? `고도 ${p.e} m<br>` : '') + (tm ? `${tm} 통과 · ` : '') + `출발 후 ${((pt.cumDist || 0) / 1000).toFixed(1)} km<br>` +
                         `<span style="color:#6b7280">경로에서 ${p.d} m · OpenStreetMap</span></div>`)
                     .addTo(placeLayerGroup);
@@ -2123,7 +2204,22 @@
             c.classList.toggle('places-hide', z < PLACE_ICON_MIN_ZOOM);
             c.classList.toggle('places-nolabel', z < PLACE_LABEL_MIN_ZOOM);
             c.classList.toggle('places-near-hide', z < PLACE_NEAR_MIN_ZOOM);
+            for (const k in PLACE_KIND) {
+                c.classList.toggle('pkh-' + k, z < (PLACE_KIND[k].z || PLACE_ICON_MIN_ZOOM));
+                c.classList.toggle('pkoff-' + k, placeKindOff.has(k));
+            }
         }
+        function togglePlaceKind(k) {
+            if (placeKindOff.has(k)) placeKindOff.delete(k); else placeKindOff.add(k);
+            try { localStorage.setItem('gpx_place_off', JSON.stringify([...placeKindOff])); } catch (e) {}
+            updatePlaceVisibility(); renderDetailPlaces();
+            graphNoPan = true; try { drawGraph(currentScrubDist); } finally { graphNoPan = false; }
+        }
+        (function placeKindCss() { // 종류별 숨김 규칙 (지도 레벨이 낮을 때 / 사용자가 끈 종류)
+            const st = document.createElement('style');
+            st.textContent = Object.keys(PLACE_KIND).map(k => `.pkh-${k} .k-${k}, .pkoff-${k} .k-${k} { display: none; }`).join('\n');
+            document.head.appendChild(st);
+        })();
         map.on('zoomend', updatePlaceVisibility);
         // 경로 상세 통계의 "지나간 곳" 목록
         function renderDetailPlaces() {
@@ -2133,15 +2229,26 @@
             const st = route && route._placesState;
             const btn = `<span class="space-x-3"><button onclick="reloadPlaces()" class="text-[11px] text-sky-300 hover:text-sky-200 underline" title="서버에 다시 물어 빠진 지명을 더한다 (있던 지명은 그대로)">더 가져오기</button><button onclick="cleanPlaces()" class="text-[11px] text-gray-400 hover:text-red-300 underline" title="이 경로 주변 지명을 지우고 새로 받는다">지우고 새로 받기</button></span>`;
             let body;
-            if (st === 'loading') body = '<div class="text-xs text-gray-500">지명 불러오는 중…</div>';
+            if (st === 'loading' && !(route._places && route._places.length)) body = `<div class="text-xs text-gray-500">지명 불러오는 중…${route._placesProg ? ' (' + placeEsc(route._placesProg) + ' 묶음)' : ''}</div>`;
             else if (st === 'error') body = `<div class="text-xs text-gray-500">지명을 불러오지 못했습니다.</div><div class="text-[10px] text-red-300/80 break-words">${placeEsc(route._placesErr || '')}</div>`;
-            else if (!route || !route._places || !route._places.length) body = `<div class="text-xs text-gray-500">경로 ${PLACE_MATCH_M} m 안에 지나간 지명이 없습니다.</div>`;
-            else body = '<div class="space-y-1">' + route._places.map((p) => {
-                const K = PLACE_KIND[p.k] || PLACE_KIND.peak, pt = route.points[p.i], tm = placeTimeText(p);
-                return `<div class="flex justify-between text-xs"><span><span style="color:${K.color}">${K.sym}</span> <span class="text-white">${placeEsc(p.n)}</span>${p.e != null ? ` <span class="text-gray-500">${p.e}m</span>` : ''}</span><span class="text-gray-400">${tm ? tm + ' · ' : ''}${((pt.cumDist || 0) / 1000).toFixed(1)}km</span></div>`;
-            }).join('') + '</div>';
-            const warn = (st !== 'error' && route && route._placesErr) ? `<div class="text-[10px] text-amber-300/90 break-words mt-1">${placeEsc(route._placesErr)}</div>` : '';
-            box.innerHTML = `<div class="flex justify-between items-center mb-1"><span class="text-gray-300 font-bold">지나간 곳</span>${st === 'loading' ? '' : btn}</div>${body}${warn}<div class="text-[10px] text-gray-500 mt-1">봉우리·고개·대피소 (OpenStreetMap, 경로 ${PLACE_MATCH_M} m 이내)</div>`;
+            else if (!route || !route._places || !route._places.length) body = `<div class="text-xs text-gray-500">경로 주변에 지나간 지명이 없습니다.</div>`;
+            else {
+                const counts = {};
+                route._places.forEach((p) => { counts[p.k] = (counts[p.k] || 0) + 1; });
+                const kinds = Object.keys(counts).sort((x, y) => counts[y] - counts[x]);
+                const chips = kinds.length > 1 ? '<div class="flex flex-wrap gap-1 mb-1">' + kinds.map((k) => {
+                    const K = PLACE_KIND[k] || PLACE_KIND.peak, off = placeKindOff.has(k);
+                    return `<button onclick="togglePlaceKind('${k}')" class="text-[10px] px-1.5 py-0.5 rounded border ${off ? 'border-gray-700 text-gray-600 line-through' : 'border-gray-500 text-gray-200'}" title="지도·목록·그래프에서 ${off ? '다시 보이기' : '숨기기'}">${K.sym} ${K.name} ${counts[k]}</button>`;
+                }).join('') + '</div>' : '';
+                const shown = route._places.filter((p) => !placeKindOff.has(p.k));
+                body = chips + '<div class="space-y-1 max-h-72 overflow-y-auto pr-1">' + shown.map((p) => {
+                    const K = PLACE_KIND[p.k] || PLACE_KIND.peak, pt = route.points[p.i], tm = placeTimeText(p);
+                    return `<div class="flex justify-between text-xs"><span><span style="color:${K.color}">${K.sym}</span> <span class="text-white">${placeEsc(p.n || K.name)}</span>${p.e != null ? ` <span class="text-gray-500">${p.e}m</span>` : ''}</span><span class="text-gray-400">${tm ? tm + ' · ' : ''}${((pt.cumDist || 0) / 1000).toFixed(1)}km</span></div>`;
+                }).join('') + '</div>';
+            }
+            const prog = (st === 'loading' && route && route._places && route._places.length) ? `<div class="text-[10px] text-sky-300/90 mt-1">나머지 지명을 계속 받는 중… (${placeEsc(route._placesProg || '')} 묶음)</div>` : '';
+            const warn = prog + ((st !== 'error' && route && route._placesErr) ? `<div class="text-[10px] text-amber-300/90 break-words mt-1">${placeEsc(route._placesErr)}</div>` : '');
+            box.innerHTML = `<div class="flex justify-between items-center mb-1"><span class="text-gray-300 font-bold">지나간 곳</span>${st === 'loading' ? '' : btn}</div>${body}${warn}<div class="text-[10px] text-gray-500 mt-1">${route && route.points && route.points.length && !isKR(route.points[0].lat, route.points[0].lon) ? '봉우리·고개·야영지·대피소·호수·트레일헤드·식수·폭포 등 (OpenStreetMap, 경로 주변 100~600 m)' : `봉우리·고개·대피소 (OpenStreetMap, 경로 ${PLACE_MATCH_M} m 이내)`}</div>`;
         }
         // 고도 그래프에 지명 표시 (drawGraph 에서 호출)
         const GRAPH_PLACES_KEY = 'gpx_graph_places';
@@ -2160,6 +2267,7 @@
             let lastLabelX = -Infinity;
             ctx.textAlign = 'center';
             for (const p of route._places) {
+                if (placeKindOff.has(p.k) || p.k === 'water' || p.k === 'meadow' || p.k === 'place' || (!p.n && p.k !== 'camp')) continue; // 그래프는 복잡해서 식수·초원·마을 이름은 뺀다
                 const pt = route.points[p.i], x = getX(pt.cumDist || 0);
                 if (x < -5 || x > w + 5) continue;
                 const y = getY(pt.ele || 0), K = PLACE_KIND[p.k] || PLACE_KIND.peak;
@@ -2588,7 +2696,7 @@
             try { const zv = Number(localStorage.getItem('gpx_v3d_zoom')) || 0; V3D.zoomAdd = [0,1,2,3].includes(zv) ? zv : 0; document.getElementById('v3d-zoom').value = String(V3D.zoomAdd); } catch (e) {}
             V3D.route = route; V3D.d = v3dPrepare(route); V3D.t = 0; V3D.satErr = 0; V3D.satOk = 0;
             // 지나간 주요 지명(봉우리·고개·대피소): 경로 위 위치(거리)와 함께
-            V3D.places = (route._places || []).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
+            V3D.places = (route._places || []).filter(p => p.n && ['peak', 'pass', 'hut', 'shelter', 'waterfall', 'lake', 'camp'].includes(p.k)).map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: (route.points[p.i] && route.points[p.i].cumDist) || 0, el: null }));
             // 내가 찍은 웨이포인트도 경로 150m 안이면 붉은 ▲로 함께 띄운다 (같은 이름 지명이 가까이 있으면 웨이포인트를 쓴다)
             try {
                 const wps = measurePlaces(route.points, (await getAllWaypointsFromDB()).map(w => ({ n: w.name, k: 'wp', e: null, lat: w.lat, lon: w.lon }))).filter(w => w.d <= 150);
@@ -3591,7 +3699,9 @@
                 for (const r of todo) {
                     try {
                         const full = await getRouteFromDB(r.id);
-                        if (full && full.points && full.points.length > 1) {
+                        if (full && full.points && full.points.length > 1 && !isKR(full.points[0].lat, full.points[0].lon)) {
+                            checked[r.id] = mtnSig(r); await lcSet('mtnChecked', checked); // 해외 경로는 명산 100+와 무관
+                        } else if (full && full.points && full.points.length > 1) {
                             const got = await mtnPlacesFor(full.points);
                             const added = await mtnApplyRoute(full, got.items, true);
                             mtnScan.added += added.length;
