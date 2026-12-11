@@ -182,6 +182,7 @@
             <svg class="w-3.5 h-3.5 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21c-4.477-7-8-10.5-8-13A8 8 0 1120 8c0 2.5-3.523 6-8 13z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10h6m-3-3v6"></path></svg>
         </button>
         <button id="rev-btn" onclick="enterReverse()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-violet-300 rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition text-sm font-bold" title="역방향 보기 (저장 안 됨)">⇄</button>
+        <button id="n3d-btn" onclick="toggle3DNav()" class="w-7 h-7 bg-gray-900/90 hover:bg-gray-800 text-amber-300 rounded-full shadow-lg flex items-center justify-center border border-gray-700 backdrop-blur-sm active:scale-95 transition text-[10px] font-extrabold" title="3D 지도로 보기 (그래프 세로바로 이동)">3D</button>
         </div>
 
         <!-- 지도 확대/축소 버튼 -->
@@ -483,7 +484,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.12';
+        const APP_VERSION = 'v0.7.13';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -864,7 +865,7 @@
         let navDepth = 0, navIgnorePop = 0;
         const navIsOpen = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
         const navAnyOpen = () => NAV_MODALS.some(([id]) => navIsOpen(id));
-        const navLayers = () => NAV_MODALS.filter(([id]) => navIsOpen(id)).length + (navIsOpen('mtn-modal') && typeof mtnUi !== 'undefined' && mtnUi.detail != null ? 1 : 0) + (revActive() ? 1 : 0);
+        const navLayers = () => NAV_MODALS.filter(([id]) => navIsOpen(id)).length + (navIsOpen('mtn-modal') && typeof mtnUi !== 'undefined' && mtnUi.detail != null ? 1 : 0) + (revActive() ? 1 : 0) + (typeof N3 !== 'undefined' && N3.on ? 1 : 0);
         // 역방향 보기도 뒤로 가기 한 칸 (창들보다 아래 칸)
         const revActive = () => typeof currentRouteData !== 'undefined' && !!currentRouteData && !!currentRouteData._rev && !isShowAllMode;
         function navSync() {
@@ -882,6 +883,7 @@
             const top = NAV_MODALS.find(([id]) => navIsOpen(id));
             if (top && typeof window[top[1]] === 'function') window[top[1]]();
             else if (top) document.getElementById(top[0]).classList.add('hidden');
+            else if (typeof N3 !== 'undefined' && N3.on) close3DNav();
             else if (revActive()) exitReverse();
             navDepth = Math.min(navDepth, navLayers());
         });
@@ -2688,8 +2690,141 @@
             return { cam: v3dMix(v3dFollowCam(R, R.total), v3dOverviewCam(R, 0, 35), f), d: R.total }; // 마지막 전체 조망은 시작 장면과 같은 방향(북쪽 위)에서
         }
 
+        // ===== 3D 내비게이션: 2D 지도 자리에 3D 지형 지도를 띄우고, 고도 그래프 세로바로 경로를 따라간다 =====
+        // 3D 영상(V3D)과 같은 카메라 계산(v3dPrepare·v3dFollowCam)을 쓰지만 지도는 따로 (동시에 둘은 안 띄움)
+        const N3 = { on: false, map: null, R: null, route: null, marker: null, places: [], d: 0, lastD: -1, raf: 0, sat: 'vworld', satErr: 0, satOk: 0, opening: false };
+        function toggle3DNav() { if (N3.on) close3DNav(); else open3DNav(); }
+        async function open3DNav() {
+            const route = currentRouteData;
+            if (!route || isShowAllMode || !route.points || route.points.length < 2) { showToast('경로를 먼저 열어 주세요'); return; }
+            if (N3.opening) return;
+            N3.opening = true;
+            try { await v3dLoadLib(); } catch (e) { N3.opening = false; showToast('3D 엔진을 불러오지 못했습니다: ' + e.message); return; }
+            N3.opening = false;
+            if (currentRouteData !== route) return;
+            if (V3D.map) close3D();
+            n3Build(route);
+            N3.on = true;
+            n3Btn(); navSync();
+            showToast('3D 보기 — 아래 그래프를 눌러 움직이면 따라갑니다');
+        }
+        function n3Build(route) {
+            n3Destroy();
+            let box = document.getElementById('n3d-map');
+            if (!box) {
+                box = document.createElement('div'); box.id = 'n3d-map';
+                box.style.cssText = 'position:absolute;inset:0;z-index:650;background:#1f2937';
+                document.getElementById('map').appendChild(box);
+                // 3D 지도 위의 손가락 조작이 뒤의 2D 지도로 새지 않게
+                L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+                ['touchstart', 'pointerdown', 'mousedown', 'dblclick', 'contextmenu'].forEach(ev => box.addEventListener(ev, e => e.stopPropagation()));
+            }
+            box.style.display = 'block';
+            N3.route = route; N3.R = v3dPrepare(route); N3.lastD = -1;
+            const R = N3.R, total = route.points[route.points.length - 1].cumDist || 1;
+            N3.k = R.total / total; // 그래프 거리 → 3D 경로 거리
+            N3.places = (route._places || []).filter(p => p.n && p.d <= 700 && ['peak', 'pass', 'hut', 'shelter', 'waterfall', 'lake', 'camp'].includes(p.k))
+                .map(p => ({ n: p.n, k: p.k, e: p.e, lat: p.lat, lon: p.lon, d: ((route.points[p.i] && route.points[p.i].cumDist) || 0) * N3.k, el: null }));
+            const map = new maplibregl.Map({
+                container: 'n3d-map', attributionControl: false,
+                style: {
+                    version: 8,
+                    sources: {
+                        sat: { type: 'raster', tiles: [N3.sat === 'esri' ? V3D_ESRI : VWORLD_URL('Satellite', 'jpeg')], tileSize: 256, minzoom: 6, maxzoom: 19, attribution: N3.sat === 'esri' ? '© Esri' : '© 브이월드(국토교통부)' },
+                        dem: { type: 'raster-dem', tiles: [V3D_DEM], tileSize: 256, encoding: 'terrarium', maxzoom: 15, attribution: '지형: AWS Terrain Tiles' },
+                        route: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: R.pts.map(p => [p.lon, p.lat]) } } },
+                        trail: { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } }
+                    },
+                    layers: [
+                        { id: 'bg', type: 'background', paint: { 'background-color': '#2d3a27' } },
+                        { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } },
+                        // 경로 전체는 흐리게, 지나온 부분은 진하게
+                        { id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#000000', 'line-width': 5, 'line-opacity': 0.25 } },
+                        { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-opacity': 0.55 } },
+                        { id: 'trail-casing', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#713f12', 'line-width': 7, 'line-opacity': 0.6 } },
+                        { id: 'trail', type: 'line', source: 'trail', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#facc15', 'line-width': 4 } }
+                    ],
+                    terrain: { source: 'dem', exaggeration: V3D_EXAG },
+                    sky: { 'sky-color': '#7fb0e8', 'horizon-color': '#d8e6f3', 'fog-color': '#d8e6f3', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 }
+                },
+                maxPitch: 75, fadeDuration: 0, maxTileCacheSize: 400
+            });
+            map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+            const fold = () => { const ac = map.getContainer().querySelector('.maplibregl-ctrl-attrib'); if (ac) { ac.classList.remove('maplibregl-compact-show'); ac.removeAttribute('open'); } };
+            fold(); map.once('load', () => setTimeout(fold, 0)); map.once('idle', fold);
+            const mk = document.createElement('div');
+            mk.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #facc15;box-shadow:0 0 6px rgba(0,0,0,.7)';
+            N3.marker = new maplibregl.Marker({ element: mk, opacityWhenCovered: '1', subpixelPositioning: true }).setLngLat([R.pts[0].lon, R.pts[0].lat]).addTo(map);
+            N3.places.forEach(p => {
+                const K = V3D_KIND(p.k), el = document.createElement('div');
+                el.style.cssText = 'pointer-events:none;white-space:nowrap;font:700 12px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;transition:opacity .3s;opacity:0';
+                el.innerHTML = `<span style="color:${K.color}">${K.sym}</span> `;
+                el.appendChild(document.createTextNode(p.n + (p.e != null ? ` ${Math.round(p.e)}m` : '')));
+                p.el = el;
+                new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4], opacityWhenCovered: '1' }).setLngLat([p.lon, p.lat]).addTo(map);
+            });
+            // 브이월드 위성이 안 되면 Esri로
+            N3.satErr = 0; N3.satOk = 0;
+            map.on('error', e => {
+                if (e && e.sourceId === 'sat' && N3.sat === 'vworld' && ++N3.satErr >= 3 && N3.satErr > N3.satOk) {
+                    N3.sat = 'esri'; const src = map.getSource('sat'); if (src && src.setTiles) src.setTiles([V3D_ESRI]);
+                }
+            });
+            map.on('sourcedata', e => { if (e.sourceId === 'sat' && e.tile) N3.satOk++; });
+            N3.map = map;
+            map.once('load', () => { if (N3.map === map) n3Go(currentScrubDist >= 0 ? currentScrubDist : 0); });
+        }
+        // 세로바 이동 → 화면 갱신 주기에 한 번만 카메라를 옮긴다
+        function n3Go(d) {
+            N3.d = d; N3.lastD = d;
+            if (!N3.raf) N3.raf = requestAnimationFrame(n3Frame);
+        }
+        function n3Frame() {
+            N3.raf = 0;
+            const map = N3.map, R = N3.R;
+            if (!map || !R || !map.loaded()) { if (map && R) map.once('load', () => n3Go(N3.d)); return; }
+            const d = Math.max(0, Math.min(R.total, N3.d * N3.k));
+            map.jumpTo(v3dFollowCam(R, d));
+            const cur = v3dPosAt(R.pts, d);
+            const coords = R.pts.slice(0, cur.i == null ? (d > 0 ? R.pts.length : 0) : cur.i + 1).map(p => [p.lon, p.lat]);
+            if (d > 0) coords.push([cur.lon, cur.lat]);
+            const src = map.getSource('trail');
+            if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords.length > 1 ? coords : [] } });
+            if (N3.marker) N3.marker.setLngLat([cur.lon, cur.lat]);
+            N3.places.forEach(p => {
+                if (!p.el) return;
+                const a = p.d - d;   // 앞 2.5km ~ 뒤 0.8km 안의 지명만
+                p.el.style.opacity = a > 2500 || a < -800 ? '0' : '1';
+            });
+        }
+        function n3Destroy() {
+            if (N3.raf) { cancelAnimationFrame(N3.raf); N3.raf = 0; }
+            if (N3.map) { try { N3.map.remove(); } catch (e) {} N3.map = null; }
+            N3.marker = null; N3.places = []; N3.R = null; N3.route = null;
+        }
+        function close3DNav() {
+            n3Destroy();
+            N3.on = false;
+            const box = document.getElementById('n3d-map'); if (box) box.style.display = 'none';
+            n3Btn(); navSync();
+            if (typeof map !== 'undefined' && map.invalidateSize) map.invalidateSize();
+        }
+        // 3D 보기 중에 다른 경로(역방향·계획 포함)를 열면 그 경로로 다시 그린다
+        function n3OnRouteChange() {
+            if (!N3.on) return;
+            if (isShowAllMode || !currentRouteData || !currentRouteData.points || currentRouteData.points.length < 2) { close3DNav(); return; }
+            if (N3.route !== currentRouteData) n3Build(currentRouteData);
+        }
+        function n3Btn() {
+            const b = document.getElementById('n3d-btn'); if (!b) return;
+            b.classList.toggle('ring-2', N3.on); b.classList.toggle('ring-amber-400', N3.on);
+            b.classList.toggle('bg-amber-500', N3.on); b.classList.toggle('text-gray-900', N3.on);
+            b.title = N3.on ? '2D 지도로' : '3D 지도로 보기 (그래프 세로바로 이동)';
+        }
+
         // ---- 화면 ----
         async function open3D() {
+            if (N3.on) close3DNav();
             const route = currentRouteData;
             if (!route || !route.points || route.points.length < 2) { showToast('경로를 먼저 열어 주세요'); return; }
             closeDetailModal();
@@ -3544,6 +3679,7 @@
         function updatePlanBanner() {
             renderPlanOverlay();
             renderPlanDays();
+            n3OnRouteChange();
             navSync();
             revUpdateBtn();
             const el = document.getElementById('plan-banner');
@@ -4472,6 +4608,7 @@
         function cancelPressTimer() { clearTimeout(pressTimer); }
 
         function drawGraph(scrubDist = -1) {
+            if (N3.on && scrubDist >= 0 && scrubDist !== N3.lastD) n3Go(scrubDist);
             if (!currentRouteData || !canvas.offsetWidth) return;
             const dpr = canvas.width / canvas.offsetWidth;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -4935,6 +5072,7 @@
             if (routes.length === 0) { showToast("경로가 없습니다."); return; }
             
             isShowAllMode = true;
+            if (N3.on) close3DNav();
             navSync(); revUpdateBtn();
 
             if (currentRouteLayer) map.removeLayer(currentRouteLayer);
