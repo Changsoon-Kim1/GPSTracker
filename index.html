@@ -484,7 +484,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.13';
+        const APP_VERSION = 'v0.7.14';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -2692,7 +2692,33 @@
 
         // ===== 3D 내비게이션: 2D 지도 자리에 3D 지형 지도를 띄우고, 고도 그래프 세로바로 경로를 따라간다 =====
         // 3D 영상(V3D)과 같은 카메라 계산(v3dPrepare·v3dFollowCam)을 쓰지만 지도는 따로 (동시에 둘은 안 띄움)
-        const N3 = { on: false, map: null, R: null, route: null, marker: null, places: [], d: 0, lastD: -1, raf: 0, sat: 'vworld', satErr: 0, satOk: 0, opening: false };
+        const N3 = { on: false, map: null, R: null, route: null, marker: null, places: [], d: 0, lastD: -1, raf: 0, sat: 'vworld', satErr: 0, satOk: 0, opening: false,
+            zoomAdd: (() => { try { const v = Number(localStorage.getItem('gpx_n3d_zoom')); return isFinite(v) ? Math.max(-3, Math.min(3, v)) : 0; } catch (e) { return 0; } })() };
+        // 3D 내비의 확대 단계는 영상 설정(V3D.zoomAdd)과 따로. 카메라 계산 동안만 바꿔 끼운다
+        function n3Z(fn) { const old = V3D.zoomAdd; V3D.zoomAdd = N3.zoomAdd; try { return fn(); } finally { V3D.zoomAdd = old; } }
+        function n3Zoom(step) {
+            N3.zoomAdd = Math.max(-3, Math.min(3, Math.round((N3.zoomAdd + step) * 2) / 2));
+            try { localStorage.setItem('gpx_n3d_zoom', String(N3.zoomAdd)); } catch (e) {}
+            if (N3.route) { N3.R = n3Z(() => v3dPrepare(N3.route)); N3.k = N3.R.total / (N3.route.points[N3.route.points.length - 1].cumDist || 1); n3Go(N3.d); }
+            n3ZoomUi();
+        }
+        function n3ZoomUi() {
+            let el = document.getElementById('n3d-zoom');
+            if (!el) {
+                el = document.createElement('div'); el.id = 'n3d-zoom';
+                el.style.cssText = 'position:absolute;left:8px;bottom:34px;z-index:820;display:flex;flex-direction:column;align-items:center;gap:4px';
+                const b = (t, f, ttl) => { const x = document.createElement('button'); x.textContent = t; x.title = ttl; x.onclick = e => { e.stopPropagation(); f(); };
+                    x.style.cssText = 'width:30px;height:30px;border-radius:50%;background:rgba(17,24,39,.9);color:#fcd34d;border:1px solid #4b5563;font:800 17px sans-serif;line-height:1'; return x; };
+                const lab = document.createElement('div'); lab.id = 'n3d-zoom-lab';
+                lab.style.cssText = 'font:700 10px sans-serif;color:#fff;background:rgba(17,24,39,.85);padding:1px 5px;border-radius:8px;white-space:nowrap';
+                el.append(b('+', () => n3Zoom(0.5), '3D 확대'), lab, b('−', () => n3Zoom(-0.5), '3D 축소'));
+                L.DomEvent.disableClickPropagation(el);
+                document.getElementById('map').appendChild(el);
+            }
+            el.style.display = N3.on ? 'flex' : 'none';
+            const z = N3.R ? n3Z(() => v3dFollowZoom(N3.R)) : null;
+            document.getElementById('n3d-zoom-lab').textContent = (N3.zoomAdd > 0 ? '+' : '') + N3.zoomAdd + (z != null ? ` · ${z.toFixed(1)}` : '');
+        }
         function toggle3DNav() { if (N3.on) close3DNav(); else open3DNav(); }
         async function open3DNav() {
             const route = currentRouteData;
@@ -2705,7 +2731,7 @@
             if (V3D.map) close3D();
             n3Build(route);
             N3.on = true;
-            n3Btn(); navSync();
+            n3Btn(); n3ZoomUi(); navSync();
             showToast('3D 보기 — 아래 그래프를 눌러 움직이면 따라갑니다');
         }
         function n3Build(route) {
@@ -2720,7 +2746,7 @@
                 ['touchstart', 'pointerdown', 'mousedown', 'dblclick', 'contextmenu'].forEach(ev => box.addEventListener(ev, e => e.stopPropagation()));
             }
             box.style.display = 'block';
-            N3.route = route; N3.R = v3dPrepare(route); N3.lastD = -1;
+            N3.route = route; N3.R = n3Z(() => v3dPrepare(route)); N3.lastD = -1;
             const R = N3.R, total = route.points[route.points.length - 1].cumDist || 1;
             N3.k = R.total / total; // 그래프 거리 → 3D 경로 거리
             N3.places = (route._places || []).filter(p => p.n && p.d <= 700 && ['peak', 'pass', 'hut', 'shelter', 'waterfall', 'lake', 'camp'].includes(p.k))
@@ -2771,8 +2797,8 @@
                 }
             });
             map.on('sourcedata', e => { if (e.sourceId === 'sat' && e.tile) N3.satOk++; });
-            N3.map = map;
-            map.once('load', () => { if (N3.map === map) n3Go(currentScrubDist >= 0 ? currentScrubDist : 0); });
+            N3.map = map; N3.ready = false;
+            map.once('load', () => { if (N3.map !== map) return; N3.ready = true; n3Go(N3.lastD >= 0 ? N3.lastD : (currentScrubDist >= 0 ? currentScrubDist : 0)); });
         }
         // 세로바 이동 → 화면 갱신 주기에 한 번만 카메라를 옮긴다
         function n3Go(d) {
@@ -2782,9 +2808,9 @@
         function n3Frame() {
             N3.raf = 0;
             const map = N3.map, R = N3.R;
-            if (!map || !R || !map.loaded()) { if (map && R) map.once('load', () => n3Go(N3.d)); return; }
+            if (!map || !R || !N3.ready) return;   // 지도가 준비되면 'load'에서 현재 위치로 한 번 옮긴다
             const d = Math.max(0, Math.min(R.total, N3.d * N3.k));
-            map.jumpTo(v3dFollowCam(R, d));
+            map.jumpTo(n3Z(() => v3dFollowCam(R, d)));
             const cur = v3dPosAt(R.pts, d);
             const coords = R.pts.slice(0, cur.i == null ? (d > 0 ? R.pts.length : 0) : cur.i + 1).map(p => [p.lon, p.lat]);
             if (d > 0) coords.push([cur.lon, cur.lat]);
@@ -2800,20 +2826,21 @@
         function n3Destroy() {
             if (N3.raf) { cancelAnimationFrame(N3.raf); N3.raf = 0; }
             if (N3.map) { try { N3.map.remove(); } catch (e) {} N3.map = null; }
+            N3.ready = false;
             N3.marker = null; N3.places = []; N3.R = null; N3.route = null;
         }
         function close3DNav() {
             n3Destroy();
             N3.on = false;
             const box = document.getElementById('n3d-map'); if (box) box.style.display = 'none';
-            n3Btn(); navSync();
+            n3Btn(); n3ZoomUi(); navSync();
             if (typeof map !== 'undefined' && map.invalidateSize) map.invalidateSize();
         }
         // 3D 보기 중에 다른 경로(역방향·계획 포함)를 열면 그 경로로 다시 그린다
         function n3OnRouteChange() {
             if (!N3.on) return;
             if (isShowAllMode || !currentRouteData || !currentRouteData.points || currentRouteData.points.length < 2) { close3DNav(); return; }
-            if (N3.route !== currentRouteData) n3Build(currentRouteData);
+            if (N3.route !== currentRouteData) { n3Build(currentRouteData); n3ZoomUi(); }
         }
         function n3Btn() {
             const b = document.getElementById('n3d-btn'); if (!b) return;
