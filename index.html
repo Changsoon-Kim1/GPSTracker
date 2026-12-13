@@ -493,7 +493,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.15';
+        const APP_VERSION = 'v0.7.16';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4399,9 +4399,10 @@
             for (let i = 0; i < pts.length; i++) {
                 if (pts[i].cumDist >= next || i === pts.length - 1) {
                     let se = 0, n = 0; for (let k = Math.max(0, i - 3); k <= Math.min(pts.length - 1, i + 3); k++) { se += pts[k].ele || 0; n++; }
-                    S.push({ d: pts[i].cumDist, e: se / n, t: pts[i].time || null, i }); next = pts[i].cumDist + 25;
+                    S.push({ d: pts[i].cumDist, e: se / n, t: pts[i].time || null, i, lat: pts[i].lat, lon: pts[i].lon }); next = pts[i].cumDist + 25;
                 }
             }
+            o.path = S.map(p => [p.lat, p.lon]);   // 표 맨 위 작은 경로 그림용
             if (hasTime) {
                 const ts = routeTimeStats(pts);
                 o.tt = ts.tt; o.mt = ts.mt; o.rt = ts.rt; o.nRest = ts.rests.length;
@@ -4457,7 +4458,8 @@
                 ['가장 잘 오른 30분', o => o.best30, o => o.best30 ? Math.round(o.best30) + 'm' : '–', 'hi'],
                 ['시간당 내려온 높이', o => o.downRate, o => o.downRate ? Math.round(o.downRate) + 'm/h' : '–', 'hi']
             ];
-            const th = ids.map((id, k) => { const o = D[k]; return `<th class="px-1.5 py-1 text-left align-bottom min-w-[78px]"><div class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${col(id)}"></span><span class="text-white text-xs font-bold">${mtnDateText(o.date) || '날짜 없음'}</span></div><div class="text-[10px] text-gray-400 font-normal">${o.season ? MTN_SEASON_ICON[o.season] + ' ' + o.season : ''}${o.hasTime ? '' : ' · 시간 없음'}</div></th>`; }).join('');
+            const th = ids.map((id, k) => { const o = D[k]; return `<th class="px-1.5 py-1 text-left align-bottom min-w-[78px]"><div class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${col(id)}"></span><span class="text-white text-xs font-bold">${mtnDateText(o.date) || '날짜 없음'}</span></div><div class="text-[10px] text-gray-400 font-normal">${o.season ? MTN_SEASON_ICON[o.season] + ' ' + o.season : ''}${o.hasTime ? '' : ' · 시간 없음'}</div><div class="text-[10px] text-sky-300/90 font-normal leading-tight break-all max-w-[110px]" title="${planEsc(cmp.data[id].name || '')}">${planEsc(cmpShortName(cmp.data[id].name))}</div></th>`; }).join('');
+            const thumbs = `<tr><td class="text-[10px] text-gray-500 align-middle pr-1">경로</td>${ids.map(id => `<td class="px-1.5 pb-1"><canvas class="cmp-thumb bg-gray-950 rounded" data-id="${id}" style="width:84px;height:64px"></canvas></td>`).join('')}</tr>`;
             let body = '';
             for (const row of rows) {
                 if (row[0].startsWith('__')) { body += `<tr><td colspan="${ids.length + 1}" class="pt-2.5 pb-0.5 text-[10px] text-amber-300 font-bold">${row[0].slice(2)}</td></tr>`; continue; }
@@ -4476,15 +4478,49 @@
                     return `<td class="py-1 px-1.5 text-xs whitespace-nowrap ${isBest ? 'text-emerald-300 font-bold' : 'text-gray-100'}">${txt(o)}${dtx}</td>`;
                 }).join('')}</tr>`;
             }
-            const chips = cmp.all.length > 2 ? `<div class="flex flex-wrap gap-1 mb-2">${cmp.all.map(id => { const o = cmp.data[id].stats, on = cmp.sel.includes(id); return `<button onclick="cmpToggle(${id})" class="text-[11px] px-2 py-0.5 rounded-full border ${on ? 'text-white' : 'text-gray-500 border-gray-700'}" style="${on ? `border-color:${col(id)}` : ''}">${on ? '●' : '○'} ${mtnDateText(o.date) || '날짜 없음'}</button>`; }).join('')}</div>` : '';
+            const chips = cmp.all.length > 2 ? `<div class="flex flex-wrap gap-1 mb-2">${cmp.all.map(id => { const o = cmp.data[id].stats, on = cmp.sel.includes(id); return `<button onclick="cmpToggle(${id})" class="text-[11px] px-2 py-0.5 rounded-full border ${on ? 'text-white' : 'text-gray-500 border-gray-700'}" style="${on ? `border-color:${col(id)}` : ''}">${on ? '●' : '○'} ${mtnDateText(o.date) || '날짜 없음'} <span class="text-[10px] opacity-70">${planEsc(cmpShortName(cmp.data[id].name).slice(0, 14))}</span></button>`; }).join('')}</div>` : '';
             const anyTime = D.some(o => o.hasTime);
             const tab = (m, t) => `<button onclick="cmpSetMode('${m}')" class="text-[11px] px-2 py-1 rounded ${cmp.mode === m ? 'bg-sky-700 text-white' : 'bg-gray-800 text-gray-400'}">${t}</button>`;
             document.getElementById('cmp-body').innerHTML = `${chips}
-                <div class="overflow-x-auto"><table class="w-full border-collapse"><thead><tr><th></th>${th}</tr></thead><tbody>${body}</tbody></table></div>
-                <div class="text-[10px] text-gray-500 mt-1">초록 굵은 글씨 = 가장 좋은 값 · 아래 작은 글씨 = 첫 기록(맨 왼쪽) 대비 · 휴식은 3분 이상 멈춘 곳 · 오르막/내리막은 경사 4% 기준</div>
+                <div class="overflow-x-auto"><table class="w-full border-collapse"><thead><tr><th></th>${th}</tr></thead><tbody>${thumbs}${body}</tbody></table></div>
+                <div class="text-[10px] text-gray-500 mt-1">경로 그림은 모두 같은 범위·같은 배율 (코스 차이를 비교) · 초록 굵은 글씨 = 가장 좋은 값 · 아래 작은 글씨 = 첫 기록(맨 왼쪽) 대비 · 휴식은 3분 이상 멈춘 곳 · 오르막/내리막은 경사 4% 기준</div>
                 <div class="flex gap-1 mt-3 mb-1">${tab('dist', '고도 · 거리')}${anyTime ? tab('time', '고도 · 시간') + tab('climb', '누적 오르막 · 시간') : ''}</div>
                 <canvas id="cmp-chart" class="w-full bg-gray-950 rounded-lg" style="height:220px"></canvas>`;
             drawCompareChart();
+            drawCompareThumbs();
+        }
+        // 파일 이름에서 확장자와 앞의 날짜·시각(2025-10-03_0812_)은 빼고 보여 준다 (날짜는 위에 따로 있음)
+        function cmpShortName(n) {
+            n = String(n || '').replace(/\.gpx$/i, '');
+            const t = n.replace(/^\d{4}[-._]?\d{2}[-._]?\d{2}[ _-]*(\d{4}[ _-]*)?/, '').replace(/^[ _-]+|[ _-]+$/g, '');
+            return (t || n).replace(/_/g, ' ');
+        }
+        // 비교하는 경로들을 같은 범위·같은 배율로 작게 그린다. 시작 ●, 끝 ■
+        function drawCompareThumbs() {
+            const cvs = [...document.querySelectorAll('#cmp-body .cmp-thumb')]; if (!cvs.length) return;
+            let s0 = Infinity, n0 = -Infinity, w0 = Infinity, e0 = -Infinity;
+            cvs.forEach(cv => (cmp.data[cv.dataset.id].stats.path || []).forEach(([la, lo]) => { s0 = Math.min(s0, la); n0 = Math.max(n0, la); w0 = Math.min(w0, lo); e0 = Math.max(e0, lo); }));
+            if (!isFinite(s0)) return;
+            const kx = Math.cos((s0 + n0) / 2 * Math.PI / 180);
+            cvs.forEach(cv => {
+                const id = Number(cv.dataset.id), path = cmp.data[id].stats.path || [];
+                const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+                cv.width = W * dpr; cv.height = H * dpr;
+                const c = cv.getContext('2d'); c.scale(dpr, dpr);
+                const pad = 5, sx = (e0 - w0) * kx || 1e-6, sy = (n0 - s0) || 1e-6, sc = Math.min((W - 2 * pad) / sx, (H - 2 * pad) / sy);
+                const ox = (W - sx * sc) / 2, oy = (H - sy * sc) / 2;
+                const P = ([la, lo]) => [ox + (lo - w0) * kx * sc, oy + (n0 - la) * sc];
+                // 다른 경로들은 흐리게 깔고, 이 경로를 진하게
+                c.lineJoin = 'round'; c.lineCap = 'round';
+                cvs.forEach(o => { if (o === cv) return; const pp = cmp.data[o.dataset.id].stats.path || []; c.strokeStyle = 'rgba(156,163,175,0.28)'; c.lineWidth = 1; c.beginPath(); pp.forEach((p, k) => { const [x, y] = P(p); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); });
+                c.strokeStyle = CMP_COLORS[cmp.all.indexOf(id) % CMP_COLORS.length]; c.lineWidth = 2; c.beginPath();
+                path.forEach((p, k) => { const [x, y] = P(p); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+                if (path.length) {
+                    const [ax, ay] = P(path[0]), [bx, by] = P(path[path.length - 1]);
+                    c.fillStyle = '#22c55e'; c.beginPath(); c.arc(ax, ay, 2.6, 0, 7); c.fill();
+                    c.fillStyle = '#ef4444'; c.fillRect(bx - 2.3, by - 2.3, 4.6, 4.6);
+                }
+            });
         }
         function drawCompareChart() {
             const cv = document.getElementById('cmp-chart'); if (!cv) return;
@@ -4514,7 +4550,7 @@
             });
             c.globalAlpha = 1;
         }
-        window.addEventListener('resize', () => { if (!document.getElementById('cmp-modal').classList.contains('hidden')) drawCompareChart(); });
+        window.addEventListener('resize', () => { if (!document.getElementById('cmp-modal').classList.contains('hidden')) { drawCompareChart(); drawCompareThumbs(); } });
 
         function displayRoute(route) {
             isShowAllMode = false;
