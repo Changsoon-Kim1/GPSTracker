@@ -493,7 +493,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.16';
+        const APP_VERSION = 'v0.7.17';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -3372,7 +3372,7 @@
         // ===== V3D END =====
 
         // ===== PLANS BEGIN (어디갈까: 앞으로 가고 싶은 산. gpx_plans 테이블, 기록 목록과는 따로 저장) =====
-        const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,days,created_at,updated_at';
+        const PLAN_COLS = 'id,mountain,course,status,plan_date,prep,note,gpx_name,total_dist,total_ascent,total_descent,days,created_at,updated_at,ov0:overview->0';  // ov0 = 경로 시작점 (국내/해외 구분용)
         const PLAN_KMH = 4.5, PLAN_UP_MPH = 600; // 예상 이동 시간: 거리 4.5km/h + 오르막 600m/h (휴식 제외)
         let plansCache = null;
         let planForm = null; // 편집 중: { rec, gpx: 새로 고른 GPX(parseGPX 결과) | null, removeGpx: bool }
@@ -3383,12 +3383,14 @@
                 prep: r.prep || '', note: r.note || '', gpxName: r.gpx_name || '',
                 totalDist: Number(r.total_dist) || 0, totalAscent: Number(r.total_ascent) || 0, totalDescent: Number(r.total_descent) || 0,
                 days: Array.isArray(r.days) && r.days.length > 1 ? r.days : null,
+                start: Array.isArray(r.ov0) && r.ov0.length >= 2 ? [Number(r.ov0[0]), Number(r.ov0[1])] : null,
                 createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0
             };
         }
         async function getPlans(force) {
             if (plansCache && !force) return plansCache;
-            if (!force) { const c = await lcGet('plans'); if (c && c.list) { plansCache = c.list; return plansCache; } }
+            // 시작점(start)이 없던 예전 캐시는 서버에서 다시 받는다
+            if (!force) { const c = await lcGet('plans'); if (c && c.list && !c.list.some(p => p.gpxName && !('start' in p))) { plansCache = c.list; return plansCache; } }
             let rows;
             try { rows = await (await sbFetch(`gpx_plans?select=${PLAN_COLS}&order=id.desc&limit=2000`)).json(); }
             catch (e) { const c = await lcGet('plans'); if (c && c.list) { lcNoteStale(); plansCache = c.list; return plansCache; } throw e; }
@@ -3429,8 +3431,8 @@
             });
             // 이 기기 캐시도 바로 고친다 (목록·점 데이터·요약선)
             const local = Object.assign({}, rec, { id, updatedAt: now, createdAt: row.created_at });
-            if (gpx === null) Object.assign(local, { gpxName: '', totalDist: 0, totalAscent: 0, totalDescent: 0, days: null });
-            else if (gpx) Object.assign(local, { days: gpx.days || null, gpxName: gpx.name, totalDist: gpx.totalDist || 0, totalAscent: gpx.totalAscent || 0, totalDescent: gpx.totalDescent || 0 });
+            if (gpx === null) Object.assign(local, { gpxName: '', totalDist: 0, totalAscent: 0, totalDescent: 0, days: null, start: null });
+            else if (gpx) Object.assign(local, { days: gpx.days || null, start: gpx.points && gpx.points[0] ? [gpx.points[0].lat, gpx.points[0].lon] : null, gpxName: gpx.name, totalDist: gpx.totalDist || 0, totalAscent: gpx.totalAscent || 0, totalDescent: gpx.totalDescent || 0 });
             delete local.deleted;
             if (!plansCache) plansCache = ((await lcGet('plans')) || {}).list || [];
             plansCache = [local].concat(plansCache.filter(x => x.id !== id));
@@ -3491,6 +3493,10 @@
             let list;
             try { list = await getPlans(force); }
             catch (e) { body.innerHTML = `<div class="text-red-400 text-center py-6">불러오지 못했습니다: ${planEsc(e.message)}</div>`; return; }
+            // 국내 / 해외 트래킹 나눠 보기 (GPX 시작점이 대한민국 밖이면 해외)
+            const tabN = { kr: list.filter(p => !planIsForeign(p)).length, fo: list.filter(planIsForeign).length };
+            if (planTab === 'fo' && !tabN.fo) planTab = 'kr';
+            list = list.filter(p => (planTab === 'fo') === planIsForeign(p));
             const want = list.filter(p => p.status !== 'done').sort((a, b) =>
                 (a.date ? 0 : 1) - (b.date ? 0 : 1) || (a.date && b.date ? a.date.localeCompare(b.date) : b.updatedAt - a.updatedAt));
             const done = list.filter(p => p.status === 'done').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updatedAt - a.updatedAt);
@@ -3512,8 +3518,10 @@
                     <button onclick="openPlanForm(${p.id})" class="px-3 text-gray-400 hover:text-white border-l border-gray-700" title="수정" aria-label="수정">✎</button>
                 </div>`;
             };
+            const tabBtn = (k, t) => `<button onclick="setPlanTab('${k}')" class="flex-1 py-1.5 rounded-lg text-sm font-bold ${planTab === k ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-400'}">${t} <span class="text-xs font-normal opacity-80">${tabN[k]}</span></button>`;
             body.innerHTML = `
-                <div class="flex gap-2 mb-3"><button onclick="openPlanForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold active:scale-95 transition">+ 가고 싶은 산 추가</button>
+                ${tabN.fo ? `<div class="flex gap-1.5 mb-3">${tabBtn('kr', '🇰🇷 국내')}${tabBtn('fo', '🌍 해외 트래킹')}</div>` : ''}
+                <div class="flex gap-2 mb-3"><button onclick="openPlanForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold active:scale-95 transition">${planTab === 'fo' ? '+ 가고 싶은 코스 추가' : '+ 가고 싶은 산 추가'}</button>
                 <button onclick="document.getElementById('plan-multi-file').click()" class="px-3 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-sm font-bold active:scale-95 transition" title="GPX 여러 개를 한 번에 '가고 싶은 곳'으로">📂 GPX 여러 개</button>
                 <input type="file" id="plan-multi-file" multiple accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden" onchange="onPlanMultiFiles(event)">
                 ${want.filter(p => p.gpxName).length >= 2 ? `<button onclick="openPlanMerge()" class="px-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg text-sm font-bold active:scale-95 transition" title="여러 날로 나뉜 경로를 하나로">🔗 합치기</button>` : ''}</div>
@@ -3523,6 +3531,9 @@
                 ${done.length ? `<details class="mt-4"><summary class="text-xs text-gray-400 cursor-pointer select-none">다녀온 곳 ${done.length}</summary><div class="space-y-2 mt-2 opacity-80">${done.map(item).join('')}</div></details>` : ''}
                 <div class="text-[10px] text-gray-500 mt-4 leading-snug">GPX가 있는 코스를 누르면 지도에 경로를 보여 줍니다. 예상 시간은 휴식 제외, 평지 ${PLAN_KMH}km/h + 오르막 ${PLAN_UP_MPH}m/h 기준이에요.</div>`;
         }
+        let planTab = (() => { try { return localStorage.getItem('gpx_plan_tab') === 'fo' ? 'fo' : 'kr'; } catch (e) { return 'kr'; } })();
+        const planIsForeign = p => !!(p.start && !isKR(p.start[0], p.start[1]));
+        function setPlanTab(k) { planTab = k; try { localStorage.setItem('gpx_plan_tab', k); } catch (e) {} renderPlanList(); }
         async function onPlanItem(id) {
             const p = (plansCache || []).find(x => x.id === id);
             if (!p) return;
@@ -3610,7 +3621,7 @@
         function renderPlanMerge() {
             const f = planForm; if (!f || !f.merge) return;
             document.getElementById('plans-title').textContent = '🔗 경로 합치기';
-            const want = (plansCache || []).filter(p => p.status !== 'done' && p.gpxName).sort(planNatCmp);
+            const want = (plansCache || []).filter(p => p.status !== 'done' && p.gpxName && (planTab === 'fo') === planIsForeign(p)).sort(planNatCmp);
             const body = document.getElementById('plans-body');
             const sel = f.ids.map(planById).filter(Boolean);
             const loaded = sel.every(p => Array.isArray(f.pts[p.id]) && f.pts[p.id].length > 1);
@@ -3860,7 +3871,7 @@
             const files = [...(event.target.files || [])].sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
             event.target.value = '';
             if (!files.length) return;
-            let ok = 0; const bad = [];
+            let ok = 0, fo = 0; const bad = [];
             for (let i = 0; i < files.length; i++) {
                 const f = files[i];
                 showToast(`GPX 올리는 중… ${i + 1}/${files.length}`);
@@ -3870,9 +3881,10 @@
                     const parsed = parseGPX(xmlDoc, f.name);
                     if (parsed.points.length < 2) throw new Error('경로 점이 없음');
                     await savePlan({ mountain: f.name.replace(/\.gpx$/i, '').slice(0, 60), course: '', status: 'want', date: '', prep: '', note: '' }, parsed);
-                    ok++;
+                    ok++; if (!isKR(parsed.points[0].lat, parsed.points[0].lon)) fo++;
                 } catch (e) { bad.push(f.name + ' (' + e.message + ')'); }
             }
+            if (ok && (fo === ok || fo === 0)) { planTab = fo ? 'fo' : 'kr'; try { localStorage.setItem('gpx_plan_tab', planTab); } catch (e) {} } // 올린 쪽 탭으로
             showToast(`${ok}개를 추가했습니다${bad.length ? ` · 실패 ${bad.length}개: ${bad.slice(0, 3).join(', ')}` : ''}`);
             if (!planForm) renderPlanList();
             if (isShowAllMode) renderPlanOverlay();
