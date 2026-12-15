@@ -493,7 +493,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.18';
+        const APP_VERSION = 'v0.7.19';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -3494,7 +3494,7 @@
             try { list = await getPlans(force); }
             catch (e) { body.innerHTML = `<div class="text-red-400 text-center py-6">불러오지 못했습니다: ${planEsc(e.message)}</div>`; return; }
             // 국내 / 해외 트래킹 나눠 보기 (GPX 시작점이 대한민국 밖이면 해외)
-            const tabN = { kr: 0, jeju: 0, fo: 0 }; list.forEach(p => tabN[planRegion(p)]++);
+            const tabN = { kr: 0, jeju: 0, eu: 0, fo: 0 }; list.forEach(p => tabN[planRegion(p)]++);
             if (planTab !== 'kr' && !tabN[planTab]) planTab = 'kr';
             list = list.filter(p => planRegion(p) === planTab);
             const want = list.filter(p => p.status !== 'done').sort((a, b) =>
@@ -3518,9 +3518,9 @@
                     <button onclick="openPlanForm(${p.id})" class="px-3 text-gray-400 hover:text-white border-l border-gray-700" title="수정" aria-label="수정">✎</button>
                 </div>`;
             };
-            const tabBtn = (k, t) => `<button onclick="setPlanTab('${k}')" class="flex-1 py-1.5 rounded-lg text-sm font-bold ${planTab === k ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-400'}">${t} <span class="text-xs font-normal opacity-80">${tabN[k]}</span></button>`;
+            const tabBtn = (k, t) => `<button onclick="setPlanTab('${k}')" class="flex-1 py-1.5 rounded-lg text-[13px] font-bold whitespace-nowrap ${planTab === k ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-400'}">${t} <span class="text-xs font-normal opacity-80">${tabN[k]}</span></button>`;
             body.innerHTML = `
-                ${tabN.fo || tabN.jeju ? `<div class="flex gap-1.5 mb-3">${tabBtn('kr', '🇰🇷 국내')}${tabN.jeju ? tabBtn('jeju', '🍊 제주도') : ''}${tabN.fo ? tabBtn('fo', '🌍 해외') : ''}</div>` : ''}
+                ${tabN.fo || tabN.jeju || tabN.eu ? `<div class="flex gap-1 mb-3">${tabBtn('kr', '🇰🇷 국내')}${tabN.jeju ? tabBtn('jeju', '🍊 제주') : ''}${tabN.eu ? tabBtn('eu', '🏰 유럽') : ''}${tabN.fo ? tabBtn('fo', '🌍 해외') : ''}</div>` : ''}
                 <div class="flex gap-2 mb-3"><button onclick="openPlanForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg font-bold active:scale-95 transition">${planTab === 'kr' ? '+ 가고 싶은 산 추가' : '+ 가고 싶은 코스 추가'}</button>
                 <button onclick="document.getElementById('plan-multi-file').click()" class="px-3 bg-sky-700 hover:bg-sky-600 text-white rounded-lg text-sm font-bold active:scale-95 transition" title="GPX 여러 개를 한 번에 '가고 싶은 곳'으로">📂 GPX 여러 개</button>
                 <input type="file" id="plan-multi-file" multiple accept=".gpx,application/gpx+xml,text/xml,application/xml" class="hidden" onchange="onPlanMultiFiles(event)">
@@ -3531,11 +3531,13 @@
                 ${done.length ? `<details class="mt-4"><summary class="text-xs text-gray-400 cursor-pointer select-none">다녀온 곳 ${done.length}</summary><div class="space-y-2 mt-2 opacity-80">${done.map(item).join('')}</div></details>` : ''}
                 <div class="text-[10px] text-gray-500 mt-4 leading-snug">GPX가 있는 코스를 누르면 지도에 경로를 보여 줍니다. 예상 시간은 휴식 제외, 평지 ${PLAN_KMH}km/h + 오르막 ${PLAN_UP_MPH}m/h 기준이에요.</div>`;
         }
-        let planTab = (() => { try { const t = localStorage.getItem('gpx_plan_tab'); return t === 'fo' || t === 'jeju' ? t : 'kr'; } catch (e) { return 'kr'; } })();
+        let planTab = (() => { try { const t = localStorage.getItem('gpx_plan_tab'); return ['fo', 'jeju', 'eu'].includes(t) ? t : 'kr'; } catch (e) { return 'kr'; } })();
         const planIsForeign = p => !!(p.start && !isKR(p.start[0], p.start[1]));
         // 제주도: 시작점이 제주 섬 안(GPX 없으면 이름에 제주·한라산·올레·오름)
         const isJeju = (lat, lon) => lat >= 33.0 && lat <= 33.65 && lon >= 126.0 && lon <= 127.05;
-        const planRegion = p => p.start ? (!isKR(p.start[0], p.start[1]) ? 'fo' : isJeju(p.start[0], p.start[1]) ? 'jeju' : 'kr')
+        // 유럽: 대략 북위 35~72°, 서경 25°~동경 45° (+ 카나리아·마데이라). 그 밖의 해외는 '해외'
+        const isEurope = (lat, lon) => (lat >= 35 && lat <= 72 && lon >= -25 && lon <= 45) || (lat >= 27 && lat < 35 && lon >= -19 && lon <= -13);
+        const planRegion = p => p.start ? (!isKR(p.start[0], p.start[1]) ? (isEurope(p.start[0], p.start[1]) ? 'eu' : 'fo') : isJeju(p.start[0], p.start[1]) ? 'jeju' : 'kr')
             : (/제주|한라산|올레|오름|우도|마라도/.test((p.mountain || '') + ' ' + (p.course || '')) ? 'jeju' : 'kr');
         function setPlanTab(k) { planTab = k; try { localStorage.setItem('gpx_plan_tab', k); } catch (e) {} renderPlanList(); }
         async function onPlanItem(id) {
