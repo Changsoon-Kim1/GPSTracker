@@ -493,7 +493,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.19';
+        const APP_VERSION = 'v0.7.20';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4570,7 +4570,47 @@
         }
         window.addEventListener('resize', () => { if (!document.getElementById('cmp-modal').classList.contains('hidden')) { drawCompareChart(); drawCompareThumbs(); } });
 
+        // ===== 이전에 본 경로를 배경에 연하게 (같은 산·가까운 지역일 때만) =====
+        const GHOST_MAX = 3, GHOST_NEAR_M = 3000;
+        let ghostHist = [];                       // 최근에 열었던 경로 (새것이 앞)
+        if (!map.getPane('ghostPane')) { map.createPane('ghostPane'); map.getPane('ghostPane').style.zIndex = 390; } // 지금 경로(400)보다 아래
+        const ghostLayer = L.layerGroup().addTo(map);
+        const ghostSame = (a, b) => a === b || (a && b && a.id != null && a.id === b.id) ||
+            (a && b && ((a._rev && a._rev.orig === b) || (b._rev && b._rev.orig === a)));   // 역방향 보기는 같은 경로로 친다
+        function routeBox(r) {
+            if (r._box) return r._box;
+            let s = 90, n = -90, w = 180, e = -180;
+            for (const p of r.points) { if (p.lat < s) s = p.lat; if (p.lat > n) n = p.lat; if (p.lon < w) w = p.lon; if (p.lon > e) e = p.lon; }
+            return (r._box = { s, n, w, e });
+        }
+        function routesNear(a, b) {
+            const A = routeBox(a), B = routeBox(b), dLat = GHOST_NEAR_M / 111320, dLon = GHOST_NEAR_M / (111320 * Math.cos((A.s + A.n) / 2 * Math.PI / 180));
+            return !(A.n + dLat < B.s || B.n + dLat < A.s || A.e + dLon < B.w || B.e + dLon < A.w);
+        }
+        function ghostRemember(prev, route) {
+            if (!prev || !prev.points || prev.points.length < 2 || ghostSame(prev, route)) return;
+            ghostHist = [prev, ...ghostHist.filter(g => !ghostSame(g, prev))].slice(0, GHOST_MAX);
+        }
+        function renderGhosts() {
+            ghostLayer.clearLayers();
+            const r = currentRouteData;
+            if (!r || isShowAllMode || !r.points || r.points.length < 2) return;
+            ghostHist = ghostHist.filter(g => !ghostSame(g, r));
+            ghostHist.filter(g => routesNear(g, r)).forEach((g, k) => {
+                const ll = []; let last = -1e9;
+                for (const p of g.points) if ((p.cumDist || 0) - last >= 15 || p === g.points[g.points.length - 1]) { ll.push([p.lat, p.lon]); last = p.cumDist || 0; }
+                const nm = String(g.name || '이전 경로').replace(/\.gpx$/i, '');
+                const line = L.polyline(ll, { pane: 'ghostPane', color: '#c4b5fd', weight: 5, opacity: k === 0 ? 0.55 : 0.38, lineCap: 'round', lineJoin: 'round' });
+                line.bindPopup(`<div style="font-size:12px;line-height:1.6"><b>이전에 본 경로</b><br>${placeEsc(nm)}<br>${((g.totalDist || 0) / 1000).toFixed(1)}km<br>
+                    <button onclick="ghostOpen(${k})" style="color:#7dd3fc;text-decoration:underline">이 경로 열기</button> · <button onclick="ghostClear()" style="color:#9ca3af;text-decoration:underline">배경 경로 지우기</button></div>`);
+                line.addTo(ghostLayer);
+            });
+        }
+        function ghostOpen(k) { const near = ghostHist.filter(g => routesNear(g, currentRouteData)); const g = near[k]; map.closePopup(); if (g) displayRoute(g); }
+        function ghostClear() { ghostHist = []; map.closePopup(); renderGhosts(); }
+
         function displayRoute(route) {
+            ghostRemember(isShowAllMode ? null : currentRouteData, route);
             isShowAllMode = false;
             // 저장된 경로도 열 때마다 현재 기준으로 상승/하강을 다시 계산
             if (route.points && route.points.length > 1) {
@@ -4578,6 +4618,7 @@
                 route.totalAscent = ad.asc; route.totalDescent = ad.desc;
             }
             currentRouteData = route;
+            renderGhosts();
             resetGraphView();
             allRoutesLayerGroup.clearLayers();
             steepMarkersLayerGroup.clearLayers();
@@ -5323,6 +5364,7 @@
             if (routes.length === 0) { showToast("경로가 없습니다."); return; }
             
             isShowAllMode = true;
+            ghostLayer.clearLayers();
             if (N3.on) close3DNav();
             navSync(); revUpdateBtn();
 
