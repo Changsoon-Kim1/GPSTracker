@@ -509,7 +509,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.24';
+        const APP_VERSION = 'v0.7.25';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -6358,7 +6358,7 @@
             if (track && c.idx != null) {
               // 그때까지 쉰 시간 (상세 통계와 같은 휴식 기준: 3분 이상 멈춤)
               const restS = albumRests.length ? restOverlapMs(albumRests, track[0].t, track[c.idx].t) / 1000 : 0;
-              meta += '<span>🚶 출발 후 ' + fmtKm(cum[c.idx]) + ' · ' + durShort((track[c.idx].t - track[0].t) / 1000) + (restS >= 60 ? ' (휴식 ' + durShort(restS).trim() + ')' : '') + '</span>';
+              meta += '<span>🚶 출발 후 ' + fmtKm(cum[c.idx]) + ' · ' + durShort((track[c.idx].t - track[0].t) / 1000) + (restS >= 60 ? '<br>(휴식 ' + durShort(restS).trim() + ')' : '') + '</span>';
             }
             const warns = [];
             c.photos.forEach((p) => {
