@@ -509,7 +509,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.21';
+        const APP_VERSION = 'v0.7.22';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -6361,7 +6361,6 @@
             const warns = [];
             c.photos.forEach((p) => {
               if (p.loc.how === 'edge') warns.push('기록 ' + (p.tAdj < p._trackStart ? '시작 ' + Math.round(p.loc.gapSec / 60) + '분 전' : '종료 ' + Math.round(p.loc.gapSec / 60) + '분 뒤') + '에 찍어 끝 지점으로 표시');
-              else if (p.loc.how === 'track' && p.loc.approx) warns.push('기록 간격이 길어 대략적인 위치');
               else if (p.loc.how === 'none' && p.tAdj != null) warns.push('기록 시간 밖이라 위치를 알 수 없어요');
             });
             const uniq = warns.filter((w, i) => warns.indexOf(w) === i);
