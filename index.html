@@ -509,7 +509,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.22';
+        const APP_VERSION = 'v0.7.23';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -6356,7 +6356,9 @@
             if (np) meta += '<span class="place">' + (np.own ? '📌 ' : '📍 ') + esc(np.n) + ' 근처</span>';
             if (c.ele != null) meta += '<span>⛰ 고도 ' + Math.round(c.ele) + 'm</span>';
             if (track && c.idx != null) {
-              meta += '<span>🚶 출발 후 ' + fmtKm(cum[c.idx]) + ' · ' + durShort((track[c.idx].t - track[0].t) / 1000) + '</span>';
+              // 그때까지 쉰 시간 (상세 통계와 같은 휴식 기준: 3분 이상 멈춤)
+              const restS = albumRests.length ? restOverlapMs(albumRests, track[0].t, track[c.idx].t) / 1000 : 0;
+              meta += '<span>🚶 출발 후 ' + fmtKm(cum[c.idx]) + ' · ' + durShort((track[c.idx].t - track[0].t) / 1000) + (restS >= 60 ? ' → 휴식 ' + durShort(restS) : '') + '</span>';
             }
             const warns = [];
             c.photos.forEach((p) => {
@@ -6453,6 +6455,7 @@
             }
             return photos;
           }
+          let albumRests = [];   // 경로의 휴식 구간 (장면마다 '그때까지 휴식' 표시용)
           let albumRec = null, albumOff = new Set();   // 저장된 앨범, 수정 화면에서 뺄 사진(key)
           const albumOpts = () => ({ tz: $('al-tz').value, shift: $('al-shift').value, quality: $('al-quality').value, bg: $('al-bg').checked, bgkind: $('al-bgkind').value });
           // 사진을 저장할 형태로 (원본 파일·계산 값은 빼고 줄인 사진만)
@@ -6534,6 +6537,7 @@
             await addOwnWaypoints(route);
             if (!track) { err.textContent = '이 경로에는 시간 기록이 없어서 지도 위 시간 맞춤은 건너뛰었어요. (사진 GPS는 그대로 써요)'; err.hidden = false; }
             const stats = track ? albumStats(route, track) : null;
+            try { albumRests = track && route.points.some(p => p.time) ? routeTimeStats(route.points).rests : []; } catch (e) { albumRests = []; }
             // 저장된 사진(원본 파일 없음)은 줄인 사진으로 대신한다 (지도 사진·공유용)
             photoFiles = {}; albumPidKey = {};
             photos.forEach((p) => {
