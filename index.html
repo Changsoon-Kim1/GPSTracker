@@ -529,7 +529,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.37';
+        const APP_VERSION = 'v0.7.38';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4619,9 +4619,9 @@
         function cwButtons(f, small) {
             if (!f) return '';
             const cls = small ? 'text-[11px] px-2 py-1' : 'text-xs px-2.5 py-1.5';
-            return (f.park ? `<a href="${f.ctrl || CW_CTRL_URL}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-amber-600 text-white font-bold whitespace-nowrap">🚧 통제정보</a>` : '') +
-                (f.wx ? `<a href="${CW_WX_URL(f.wx)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-sky-700 text-white font-bold whitespace-nowrap">⛅ 산악예보</a>` : '') +
-                (f.dust ? `<a href="${CW_DUST_URL(f.dust)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-teal-700 text-white font-bold whitespace-nowrap" title="${planEsc(f.dust)} 기준">😷 미세먼지</a>` : '');
+            return (f.park ? `<a href="${f.ctrl || CW_CTRL_URL}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-amber-600 text-white font-bold whitespace-nowrap">🚧 통제</a>` : '') +
+                (f.wx ? `<a href="${CW_WX_URL(f.wx)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-sky-700 text-white font-bold whitespace-nowrap">⛅ 날씨</a>` : '') +
+                (f.dust ? `<a href="${CW_DUST_URL(f.dust)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-teal-700 text-white font-bold whitespace-nowrap" title="${planEsc(f.dust)} 기준">😷 미세</a>` : '');
         }
         let cwQuery = '';
         async function openCwModal() {
