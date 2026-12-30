@@ -529,7 +529,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.35';
+        const APP_VERSION = 'v0.7.36';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4500,6 +4500,9 @@
             const timed = rs.filter(r => r.stats && r.stats.tt);
             const tt = sum(r => r.stats && r.stats.tt), mt = sum(r => r.stats && r.stats.mt);
             const maxE = rs.reduce((a, r) => Math.max(a, (r.stats && r.stats.maxEle) || 0), 0);
+            // 평균 속도: 시간 기록이 있는 산행의 거리 ÷ 시간 (휴식 미포함 = 이동 시간, 휴식 포함 = 전체 시간)
+            const kmT = timed.reduce((a, r) => a + r.totalDist / 1000, 0);
+            const vMove = mt > 0 ? kmT / (mt / 3600000) : null, vAll = tt > 0 ? kmT / (tt / 3600000) : null;
             const top = rs.reduce((a, r) => (!a || (r.stats && r.stats.maxEle || 0) > (a.stats && a.stats.maxEle || 0)) ? r : a, null);
             // 산별 묶음
             const byM = new Map();
@@ -4521,6 +4524,8 @@
                     ${card('총 시간', yrHM(tt), `<div class="text-[10px] text-gray-400">이동 ${yrHM(mt)} · 휴식 ${yrHM(tt - mt)}${timed.length < n ? ` · 시간 기록 ${timed.length}/${n}회` : ''}</div>`)}
                     ${card('총 오르막', Math.round(up).toLocaleString() + 'm', diff(up, prev.reduce((a, r) => a + r.totalAscent, 0), v => Math.round(v).toLocaleString() + 'm'))}
                     ${card('한 번 평균', n ? (km / n).toFixed(1) + 'km' : '–', `<div class="text-[10px] text-gray-400">${n ? '↑' + Math.round(up / n) + 'm · ' + yrHM(timed.length ? tt / timed.length : 0) : ''}</div>`)}
+                    ${card('평균 속도 (휴식 미포함)', vMove ? vMove.toFixed(2) + 'km/h' : '–', `<div class="text-[10px] text-gray-400">이동 시간 기준${timed.length < n ? ` · ${timed.length}회` : ''}</div>`)}
+                    ${card('평균 속도 (휴식 포함)', vAll ? vAll.toFixed(2) + 'km/h' : '–', `<div class="text-[10px] text-gray-400">전체 시간 기준${timed.length < n ? ` · ${timed.length}회` : ''}</div>`)}
                     ${card('가장 높이', maxE ? maxE.toLocaleString() + 'm' : '–', top && maxE ? `<div class="text-[10px] text-gray-400 truncate">${planEsc(yrMountain(top))} · ${planEsc(yrDate(top))}</div>` : '')}
                 </div>
                 <div id="yr-prog" class="text-[10px] text-sky-300 mb-2">${yr.prog || ''}</div>
