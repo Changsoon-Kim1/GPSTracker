@@ -519,7 +519,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.31';
+        const APP_VERSION = 'v0.7.32';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4491,18 +4491,25 @@
         function closeCwModal() { document.getElementById('cw-modal').classList.add('hidden'); }
         function renderCw() {
             const row = (f, sub) => `<div class="flex items-center gap-2 bg-gray-800 rounded-lg px-3 py-2"><div class="flex-1 min-w-0"><div class="text-white font-bold text-sm truncate">${planEsc(f.name)}</div>${sub ? `<div class="text-[11px] text-gray-400 truncate">${sub}</div>` : ''}</div><div class="flex gap-1 shrink-0">${cwButtons(f)}</div></div>`;
-            const seo = cwFind('설악산');
+            // 고정: 설악산 + 지리산 세 사무소 (예보도 그 쪽 지점으로)
+            const pinned = [
+                [cwFind('설악산'), '국립공원 · 강원'],
+                [Object.assign(cwFind('지리산', '경남 천왕봉'), { name: '지리산 경남', wx: '11H002P1' }), '천왕봉·중산리·대원사 쪽'],
+                [Object.assign(cwFind('지리산', '전북 뱀사골'), { name: '지리산 전북', wx: '11F016P2' }), '뱀사골·바래봉·구룡계곡 쪽'],
+                [Object.assign(cwFind('지리산', '전남 노고단'), { name: '지리산 전남', wx: '11F002P2' }), '노고단·성삼재·화엄사·피아골 쪽']];
+            const both = f => f && f.park && f.wx ? 0 : 1;   // 통제정보·예보가 둘 다 있는 산을 먼저
             // 내 산: 명산 100+에서 다녀온 곳 + 어디갈까의 가고 싶은 곳
             const mine = new Map();
-            (mtnCache || []).filter(mtnVisited).forEach(m => { const f = cwFind(m.name, m.region); if (f && f.base !== '설악산') mine.set(f.name, { f, sub: '다녀온 산' + (m.region ? ' · ' + planEsc(m.region) : '') }); });
-            (plansCache || []).filter(p => p.status !== 'done').forEach(p => { const f = cwFindInText((p.mountain || '') + ' ' + (p.course || '')); if (f && f.base !== '설악산' && !mine.has(f.name)) mine.set(f.name, { f, sub: '가고 싶은 곳 · ' + planEsc(planTitle(p)) }); });
+            (mtnCache || []).filter(mtnVisited).forEach(m => { const f = cwFind(m.name, m.region); if (f && f.base !== '설악산' && f.base !== '지리산') mine.set(f.name, { f, sub: '다녀온 산' + (m.region ? ' · ' + planEsc(m.region) : '') }); });
+            (plansCache || []).filter(p => p.status !== 'done').forEach(p => { const f = cwFindInText((p.mountain || '') + ' ' + (p.course || '')); if (f && f.base !== '설악산' && f.base !== '지리산' && !mine.has(f.name)) mine.set(f.name, { f, sub: '가고 싶은 곳 · ' + planEsc(planTitle(p)) }); });
             const q = cwQuery.replace(/\s/g, '');
             const all = CW_WX.filter(w => !q || w.name.includes(q)).map(w => ({ f: cwFind(w.name, w.q), sub: w.rg }));
             document.getElementById('cw-body').innerHTML = `
                 <div class="text-[11px] text-gray-400 mb-2">버튼을 누르면 국립공원공단 통제정보 / 기상청 산악예보 페이지가 새 탭으로 열려요. 통제정보는 그 공원(사무소) 페이지로 바로 가요.</div>
+                <a href="${CW_CTRL_URL}" target="_blank" rel="noopener" class="block text-center bg-amber-700/80 hover:bg-amber-600 text-white text-sm font-bold rounded-lg py-2 mb-3">🗺 국립공원 전체 통제정보 바로 가기 ↗</a>
                 <div class="text-xs text-amber-300 font-bold mb-1">📌 고정</div>
-                <div class="mb-3">${row(seo, '국립공원 · 강원')}</div>
-                ${mine.size ? `<div class="text-xs text-sky-300 font-bold mb-1">내 산</div><div class="space-y-1 mb-3">${[...mine.values()].map(x => row(x.f, x.sub)).join('')}</div>` : ''}
+                <div class="space-y-1 mb-3">${pinned.map(([f, sub]) => row(f, sub)).join('')}</div>
+                ${mine.size ? `<div class="text-xs text-sky-300 font-bold mb-1">내 산</div><div class="space-y-1 mb-3">${[...mine.values()].sort((a, b) => both(a.f) - both(b.f)).map(x => row(x.f, x.sub)).join('')}</div>` : ''}
                 <div class="text-xs text-gray-300 font-bold mb-1">모든 산 (기상청 산악예보 ${CW_WX.length}곳)</div>
                 <input id="cw-q" value="${planEsc(cwQuery)}" oninput="cwQuery=this.value;renderCwList()" placeholder="산 이름 검색" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-white mb-2">
                 <div id="cw-list" class="space-y-1"></div>`;
@@ -4511,8 +4518,8 @@
         function renderCwList() {
             const q = cwQuery.replace(/\s/g, '');
             const el = document.getElementById('cw-list'); if (!el) return;
-            const rows = CW_WX.filter(w => !q || w.name.includes(q)).map(w => {
-                const f = cwFind(w.name, w.q);
+            const both = f => f && f.park && f.wx ? 0 : 1;
+            const rows = CW_WX.filter(w => !q || w.name.includes(q)).map(w => ({ w, f: cwFind(w.name, w.q) })).sort((a, b) => both(a.f) - both(b.f)).map(({ w, f }) => {
                 return `<div class="flex items-center gap-2 bg-gray-800/70 rounded-lg px-3 py-1.5"><div class="flex-1 min-w-0 text-sm text-gray-100 truncate">${planEsc(w.name)} <span class="text-[10px] text-gray-500">${w.rg}${f && f.park ? ' · 국립공원' : ''}</span></div><div class="flex gap-1 shrink-0">${cwButtons(f, true)}</div></div>`;
             });
             el.innerHTML = rows.join('') || '<div class="text-gray-500 text-xs text-center py-3">찾는 산이 없어요</div>';
