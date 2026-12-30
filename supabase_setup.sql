@@ -132,3 +132,6 @@ create policy "own rows" on public.gpx_mountains for all to authenticated
 
 -- 어디갈까: 합친 경로의 날짜 경계 (v0.7.9). [{i: 시작 점 번호, n: 원래 이름, km, gap: 앞 날 끝과 떨어진 m}]
 alter table public.gpx_plans add column if not exists days jsonb;
+
+-- 연도별 기록용 요약 (v0.7.35): {d: 날짜, tt/mt/rt: 전체·이동·휴식 시간(ms), maxEle}
+alter table public.gpx_tracks add column if not exists stats jsonb;

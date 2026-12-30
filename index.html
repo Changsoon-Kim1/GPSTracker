@@ -222,6 +222,7 @@
                 <button onclick="openPlansModal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold transition">🏔 어디갈까</button>
                 <button onclick="openMtnModal()" class="flex-1 bg-sky-700 hover:bg-sky-600 text-white py-2 rounded-lg font-bold transition">⛰ 명산 100+</button>
                 <button onclick="openCwModal()" class="flex-1 bg-amber-600 hover:bg-amber-500 text-white py-2 rounded-lg font-bold transition">🚧 통제·날씨</button>
+                <button onclick="openYearModal()" class="flex-1 bg-violet-700 hover:bg-violet-600 text-white py-2 rounded-lg font-bold transition">📊 연도별</button>
             </div>
             <div class="flex px-5 py-2.5 bg-gray-800 border-b border-gray-800 space-x-2 text-xs">
                 <button onclick="backupLibraryData()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-medium transition">데이터 백업</button>
@@ -293,6 +294,15 @@
     </div>
 
     <!-- 모달: 명산 100+ (100대 명산·추가 산 방문 기록) -->
+    <div id="yr-modal" class="fixed inset-0 bg-black/80 z-[2350] hidden flex items-center justify-center p-3 backdrop-blur-sm">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col" style="max-height:88vh;max-height:calc(100dvh - 24px)">
+            <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
+                <h3 class="font-bold text-base text-white">📊 연도별 산행 기록</h3>
+                <button onclick="closeYearModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+            </div>
+            <div id="yr-body" class="p-3 overflow-y-auto flex-1 min-h-0 text-sm"></div>
+        </div>
+    </div>
     <div id="cw-modal" class="fixed inset-0 bg-black/80 z-[2350] hidden flex items-center justify-center p-3 backdrop-blur-sm">
         <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col" style="max-height:88vh;max-height:calc(100dvh - 24px)">
             <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
@@ -519,7 +529,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.34';
+        const APP_VERSION = 'v0.7.35';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -893,7 +903,7 @@
         // ===== 휴대폰 '뒤로 가기'로 열린 창만 닫기 =====
         // 창(상세 통계·3D·앨범·라이브러리 등)이 열리면 방문 기록에 한 칸을 넣어 두고, 뒤로 가기를 누르면 맨 위 창만 닫는다.
         // 위에 있는 창부터 순서대로 (열린 것 중 첫 번째를 닫음)
-        const NAV_MODALS = [['photo-viewer', 'closePhotoViewer'], ['cw-modal', 'closeCwModal'], ['cmp-modal', 'closeCompare'], ['v3d-modal', 'close3D'], ['waypoint-modal', 'closeWaypointModal'],
+        const NAV_MODALS = [['photo-viewer', 'closePhotoViewer'], ['yr-modal', 'closeYearModal'], ['cw-modal', 'closeCwModal'], ['cmp-modal', 'closeCompare'], ['v3d-modal', 'close3D'], ['waypoint-modal', 'closeWaypointModal'],
             ['album-modal', 'closeAlbum'], ['mtn-modal', 'closeMtnModal'], ['plans-modal', 'closePlansModal'], ['detail-modal', 'closeDetailModal'], ['library-modal', 'closeLibraryModal']];
         // 열린 창(+명산 상세 화면) 하나마다 기록 한 칸을 '눌렀을 때' 넣어 둔다.
         // 뒤로 가기 처리 중에 기록을 다시 넣으면 크롬(안드로이드)이 그 칸을 건너뛰어 페이지를 벗어나므로, 다시 넣지 않는다.
@@ -1072,13 +1082,26 @@
         }
 
         // 목록에는 '전체 경로 보기'용 요약선(overview, 경로당 약 7KB)을 넣지 않는다. 필요할 때만 fillOverviews()로 받아 온다.
-        const ROUTE_LIST_COLS = 'id,name,year,total_dist,total_ascent,total_descent,user_log,updated_at';
+        const ROUTE_LIST_COLS = 'id,name,year,total_dist,total_ascent,total_descent,user_log,stats,updated_at';
         function rowToListRoute(r) {
             return {
                 id: Number(r.id), name: r.name, year: r.year || 'Unknown',
                 totalDist: Number(r.total_dist) || 0, totalAscent: Number(r.total_ascent) || 0, totalDescent: Number(r.total_descent) || 0,
-                overview: r.overview || [], userLog: r.user_log || undefined, updatedAt: Number(r.updated_at) || 0
+                overview: r.overview || [], userLog: r.user_log || undefined, stats: r.stats || null, updatedAt: Number(r.updated_at) || 0
             };
+        }
+        // 연도별 기록용 요약: 날짜, 전체·이동·휴식 시간(ms), 최고 고도. 저장할 때 같이 넣는다 (gpx_tracks.stats)
+        function computeRouteStats(pts, name) {
+            const o = { v: 1, d: null, tt: null, mt: null, rt: null, maxEle: null };
+            if (!pts || !pts.length) return o;
+            let mx = -Infinity; for (const p of pts) if (p.ele != null && p.ele > mx) mx = p.ele; if (isFinite(mx)) o.maxEle = Math.round(mx);
+            const t0 = pts.find(p => p.time), hasTime = t0 && pts.filter(p => p.time).length > pts.length * 0.5;
+            if (hasTime) {
+                const d = new Date(t0.time); o.d = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                try { const ts = routeTimeStats(pts); o.tt = ts.tt; o.mt = ts.mt; o.rt = ts.rt; } catch (e) {}
+            }
+            if (!o.d && typeof mtnDateFromName === 'function') { const nd = mtnDateFromName(name); if (nd && nd.length === 10) o.d = nd; }
+            return o;
         }
 
         // ---- 경로 ----
@@ -1271,7 +1294,7 @@
             if (routesCache && !force) return routesCache;
             if (!force) {
                 const c = await lcGet('routes');
-                if (c && c.list) {
+                if (c && c.list && !(c.list.length && !('stats' in c.list[0]))) {   // 연도별 기록 요약(stats)이 없던 예전 캐시는 서버에서 다시
                     routesCache = c.list;
                     if (!c.checkedAt || Date.now() - c.checkedAt > LC_CHECK_MS) lcSync(false);
                     return routesCache;
@@ -1340,6 +1363,7 @@
                 overview: makeOverview(pts),
                 user_log: routeObj.userLog || null,
                 points: await encodePoints(JSON.stringify(pts)),
+                stats: computeRouteStats(pts, routeObj.name),
                 updated_at: Date.now()
             };
             await sbFetch('gpx_tracks?on_conflict=user_id,id', {
@@ -4418,6 +4442,96 @@
         }
         function mtnOpenRoute(trackId) { closeMtnModal(true); closeLibraryModal(); openRouteById(trackId); }
         // ===== MOUNTAINS END =====
+
+        // ===== 연도별 산행 기록: 횟수·거리·시간·오르막·간 산 =====
+        const yr = { year: null, busy: false, showRoutes: false };
+        async function openYearModal() {
+            document.getElementById('yr-modal').classList.remove('hidden');
+            document.getElementById('yr-body').innerHTML = '<div class="text-gray-400 text-sm text-center py-6">기록을 불러오는 중…</div>';
+            let list = [];
+            try { list = await getAllRoutesFromDB(); } catch (e) { document.getElementById('yr-body').innerHTML = '<div class="text-red-300 text-sm p-3">목록을 불러오지 못했습니다: ' + planEsc(e.message) + '</div>'; return; }
+            if (!mtnCache) { try { await getMountains(); } catch (e) {} }
+            renderYear();
+            yrBackfill(list);
+        }
+        function closeYearModal() { document.getElementById('yr-modal').classList.add('hidden'); }
+        // 예전에 올린 경로는 요약(stats)이 없으므로 한 번씩 계산해 서버에 넣는다 (경로 점은 이 기기 캐시에 있으면 그걸 씀)
+        async function yrBackfill(list) {
+            if (yr.busy) return;
+            const todo = list.filter(r => !r.stats);
+            if (!todo.length) return;
+            yr.busy = true;
+            for (let i = 0; i < todo.length; i++) {
+                if (document.getElementById('yr-modal').classList.contains('hidden')) break;
+                const r = todo[i];
+                yr.prog = `시간 정보 계산 중… ${i + 1}/${todo.length}`; yrProg();
+                try {
+                    const full = await getRouteFromDB(r.id);
+                    if (!full || !full.points) continue;
+                    const st = computeRouteStats(full.points, full.name);
+                    await sbFetch('gpx_tracks?id=eq.' + r.id, { method: 'PATCH', headers: { 'Prefer': 'return=minimal' }, body: JSON.stringify({ stats: st }) });
+                    r.stats = st;
+                    await lcUpsertListMeta(Object.assign({}, r));
+                } catch (e) { /* 다음에 다시 */ }
+                if (i % 5 === 4 || i === todo.length - 1) renderYear();
+            }
+            yr.busy = false; yr.prog = ''; renderYear();
+        }
+        function yrProg() { const el = document.getElementById('yr-prog'); if (el) el.textContent = yr.prog || ''; }
+        const yrDate = r => (r.stats && r.stats.d) || (typeof mtnRouteDate === 'function' ? mtnRouteDate(r) : '') || '';
+        const yrYear = r => { const d = yrDate(r); return /^\d{4}/.test(d) ? d.slice(0, 4) : (/^\d{4}$/.test(r.year) ? r.year : '연도 모름'); };
+        const yrHM = ms => { if (!ms) return '0분'; const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60 ? (m % 60) + '분' : ''}`.trim() : `${m}분`; };
+        // 경로 → 산 이름: 명산 100+에 연결된 산 → 이름 속 산 이름 → 경로 이름
+        function yrMountain(r) {
+            if (mtnCache) { const m = mtnCache.find(x => mtnLiveVisits(x).some(v => v.t === r.id)); if (m) return m.name; }
+            const f = typeof cwFindInText === 'function' ? cwFindInText(r.name) : null;
+            if (f) return f.base;
+            return cmpShortName(r.name).split(' ')[0] || r.name;
+        }
+        function yrSet(y) { yr.year = y; renderYear(); }
+        function renderYear() {
+            const body = document.getElementById('yr-body'); if (!body || !routesCache) return;
+            const all = routesCache.slice();
+            const years = [...new Set(all.map(yrYear))].sort((a, b) => b.localeCompare(a));
+            if (!yr.year || !years.includes(yr.year)) yr.year = years.find(y => /^\d{4}$/.test(y)) || years[0];
+            const rs = all.filter(r => yrYear(r) === yr.year).sort((a, b) => yrDate(a).localeCompare(yrDate(b)));
+            const sum = (f) => rs.reduce((a, r) => a + (f(r) || 0), 0);
+            const n = rs.length, km = sum(r => r.totalDist) / 1000, up = sum(r => r.totalAscent);
+            const timed = rs.filter(r => r.stats && r.stats.tt);
+            const tt = sum(r => r.stats && r.stats.tt), mt = sum(r => r.stats && r.stats.mt);
+            const maxE = rs.reduce((a, r) => Math.max(a, (r.stats && r.stats.maxEle) || 0), 0);
+            const top = rs.reduce((a, r) => (!a || (r.stats && r.stats.maxEle || 0) > (a.stats && a.stats.maxEle || 0)) ? r : a, null);
+            // 산별 묶음
+            const byM = new Map();
+            rs.forEach(r => { const k = yrMountain(r); const g = byM.get(k) || { name: k, n: 0, dates: [], km: 0 }; g.n++; g.km += r.totalDist / 1000; g.dates.push(yrDate(r)); byM.set(k, g); });
+            const mlist = [...byM.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'ko'));
+            // 월별 횟수·거리
+            const mon = Array.from({ length: 12 }, () => ({ n: 0, km: 0 }));
+            rs.forEach(r => { const d = yrDate(r); const m = /^\d{4}-(\d{2})/.test(d) ? Number(d.slice(5, 7)) - 1 : -1; if (m >= 0) { mon[m].n++; mon[m].km += r.totalDist / 1000; } });
+            const mMax = Math.max(1, ...mon.map(x => x.km));
+            // 전년 대비
+            const prevY = String(Number(yr.year) - 1), prev = all.filter(r => yrYear(r) === prevY);
+            const diff = (a, b, unit) => !prev.length ? '' : `<div class="text-[10px] ${a >= b ? 'text-emerald-400' : 'text-rose-400'}">${prevY} 대비 ${a >= b ? '+' : ''}${unit(a - b)}</div>`;
+            const card = (label, val, sub) => `<div class="bg-gray-800 rounded-lg px-3 py-2"><div class="text-[11px] text-gray-400">${label}</div><div class="text-lg font-bold text-white leading-tight">${val}</div>${sub || ''}</div>`;
+            body.innerHTML = `
+                <div class="flex gap-1 overflow-x-auto pb-1 mb-2">${years.map(y => `<button onclick="yrSet('${y}')" class="shrink-0 px-3 py-1 rounded-full text-sm font-bold ${y === yr.year ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400'}">${y}</button>`).join('')}</div>
+                <div class="grid grid-cols-2 gap-1.5 mb-1">
+                    ${card('산행 횟수', n + '회', diff(n, prev.length, v => v + '회'))}
+                    ${card('총 거리', km.toFixed(1) + 'km', diff(km, prev.reduce((a, r) => a + r.totalDist / 1000, 0), v => v.toFixed(1) + 'km'))}
+                    ${card('총 시간', yrHM(tt), `<div class="text-[10px] text-gray-400">이동 ${yrHM(mt)} · 휴식 ${yrHM(tt - mt)}${timed.length < n ? ` · 시간 기록 ${timed.length}/${n}회` : ''}</div>`)}
+                    ${card('총 오르막', Math.round(up).toLocaleString() + 'm', diff(up, prev.reduce((a, r) => a + r.totalAscent, 0), v => Math.round(v).toLocaleString() + 'm'))}
+                    ${card('한 번 평균', n ? (km / n).toFixed(1) + 'km' : '–', `<div class="text-[10px] text-gray-400">${n ? '↑' + Math.round(up / n) + 'm · ' + yrHM(timed.length ? tt / timed.length : 0) : ''}</div>`)}
+                    ${card('가장 높이', maxE ? maxE.toLocaleString() + 'm' : '–', top && maxE ? `<div class="text-[10px] text-gray-400 truncate">${planEsc(yrMountain(top))} · ${planEsc(yrDate(top))}</div>` : '')}
+                </div>
+                <div id="yr-prog" class="text-[10px] text-sky-300 mb-2">${yr.prog || ''}</div>
+                <div class="text-xs text-gray-300 font-bold mb-1">월별 거리</div>
+                <div class="flex items-end gap-0.5 h-20 mb-1 bg-gray-950 rounded-lg px-1.5 pt-2">${mon.map((x, i) => `<div class="flex-1 flex flex-col items-center justify-end h-full"><div class="text-[9px] text-gray-400">${x.n || ''}</div><div class="w-full rounded-t bg-violet-500" style="height:${Math.round(x.km / mMax * 100)}%;min-height:${x.n ? 2 : 0}px" title="${i + 1}월 ${x.km.toFixed(1)}km"></div></div>`).join('')}</div>
+                <div class="flex gap-0.5 px-1.5 mb-3">${mon.map((x, i) => `<div class="flex-1 text-center text-[9px] text-gray-500">${i + 1}</div>`).join('')}</div>
+                <div class="text-xs text-gray-300 font-bold mb-1">간 산 ${mlist.length}곳</div>
+                <div class="space-y-1 mb-3">${mlist.map(g => `<div class="flex items-center justify-between bg-gray-800 rounded-lg px-3 py-1.5"><div class="min-w-0"><div class="text-sm text-white font-bold truncate">${planEsc(g.name)}${g.n > 1 ? ` <span class="text-sky-300 text-xs">${g.n}회</span>` : ''}</div><div class="text-[11px] text-gray-400 truncate">${g.dates.map(d => planEsc(d ? d.slice(5).replace('-', '/') : '날짜 모름')).join(' · ')}</div></div><div class="text-xs text-gray-300 shrink-0">${g.km.toFixed(1)}km</div></div>`).join('') || '<div class="text-gray-500 text-xs text-center py-2">기록이 없어요</div>'}</div>
+                <button onclick="yr.showRoutes=!yr.showRoutes;renderYear()" class="w-full text-xs text-gray-300 bg-gray-800 rounded-lg py-1.5 mb-1">${yr.showRoutes ? '▲ 산행 목록 접기' : `▼ 산행 목록 ${n}개 보기`}</button>
+                ${yr.showRoutes ? `<div class="space-y-1">${rs.slice().reverse().map(r => `<button onclick="closeYearModal();openRouteById(${r.id})" class="w-full text-left bg-gray-800/70 rounded-lg px-3 py-1.5"><div class="text-sm text-gray-100 truncate">${planEsc(yrDate(r) || '')} ${planEsc(cmpShortName(r.name))}</div><div class="text-[11px] text-gray-400">${(r.totalDist / 1000).toFixed(1)}km · ↑${Math.round(r.totalAscent)}m${r.stats && r.stats.tt ? ' · ' + yrHM(r.stats.tt) : ''}</div></button>`).join('')}</div>` : ''}`;
+        }
 
         // ===== 통제정보·산악예보: 국립공원공단 통제정보와 기상청 산악예보 페이지로 바로 연결 (앱 안에 내용을 가져오지는 않음) =====
         const CW_CTRL_URL = 'https://m.knps.or.kr/main/menuctrl.do?menuNo=20';   // 국립공원 탐방로 통제정보
