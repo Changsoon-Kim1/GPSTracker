@@ -294,7 +294,7 @@
 
     <!-- 모달: 명산 100+ (100대 명산·추가 산 방문 기록) -->
     <div id="cw-modal" class="fixed inset-0 bg-black/80 z-[2350] hidden flex items-center justify-center p-3 backdrop-blur-sm">
-        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col max-h-[92vh]">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col" style="max-height:88vh;max-height:calc(100dvh - 24px)">
             <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
                 <h3 class="font-bold text-base text-white">🚧 통제정보 · ⛅ 산악예보</h3>
                 <button onclick="closeCwModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
@@ -303,7 +303,7 @@
         </div>
     </div>
     <div id="cmp-modal" class="fixed inset-0 bg-black/80 z-[2300] hidden flex items-center justify-center p-2 backdrop-blur-sm">
-        <div class="bg-gray-900 border border-gray-700 w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[94vh]">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col" style="max-height:88vh;max-height:calc(100dvh - 24px)">
             <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
                 <h3 id="cmp-title" class="font-bold text-base text-white truncate">⚖ 산행 비교</h3>
                 <button onclick="closeCompare()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
@@ -519,7 +519,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.32';
+        const APP_VERSION = 'v0.7.33';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
