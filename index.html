@@ -519,7 +519,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.26';
+        const APP_VERSION = 'v0.7.27';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -4421,6 +4421,24 @@
 
         // ===== 통제정보·산악예보: 국립공원공단 통제정보와 기상청 산악예보 페이지로 바로 연결 (앱 안에 내용을 가져오지는 않음) =====
         const CW_CTRL_URL = 'https://m.knps.or.kr/main/menuctrl.do?menuNo=20';   // 국립공원 탐방로 통제정보
+        // 공원(사무소)별 통제정보 상세 페이지 번호 (rstId). 번호를 모르는 공원은 그 공원 홈(실시간통제정보가 있음)으로
+        const CW_RST = { '지리산경남': '0001', '지리산전북': '0002', '지리산전남': '0003', '계룡산': '0005', '한려해상동부': '0007', '설악산': '0008', '가야산': '0012', '덕유산': '0013',
+            '다도해해상': '0015', '북한산': '0019', '소백산북부': '0022', '무등산동부': '0026', '오대산': '0027', '주왕산': '0028', '태백산': '0029' };
+        const CW_PARKHOME = { '속리산': '120500', '내장산': '120600', '치악산': '121300', '월악산': '121400', '북한산도봉': '121500', '소백산': '121600', '월출산': '121700', '변산반도': '121800', '무등산': '122000', '팔공산': '122400' };
+        function cwCtrlUrl(office) {
+            if (CW_RST[office]) return 'https://m.knps.or.kr/main/ctrlDtl.do?rstId=' + CW_RST[office];
+            if (CW_PARKHOME[office]) return 'https://m.knps.or.kr/park/parkmain.do?parkId=' + CW_PARKHOME[office];
+            return CW_CTRL_URL;
+        }
+        // 산 → 관리 사무소 (같은 공원이라도 사무소마다 통제정보가 따로 있음)
+        function cwOffice(base, park, h) {
+            if (park === '지리산') return /전북|남원|뱀사골|달궁|정령치|구룡|바래봉|운봉/.test(h) ? '지리산전북' : /전남|구례|노고단|성삼재|화엄사|피아골|연곡사/.test(h) ? '지리산전남' : '지리산경남';
+            if (base === '도봉산') return '북한산도봉';
+            if (park === '무등산') return /화순|담양|동부|수만/.test(h) ? '무등산동부' : '무등산';
+            if (park === '소백산') return /단양|북부|구인사|어의곡|천동/.test(h) ? '소백산북부' : '소백산';
+            if (park === '한려해상') return /거제|통영|동부|매물도/.test(h) ? '한려해상동부' : '한려해상';
+            return park;
+        }
         const CW_WX_URL = id => 'https://www.weather.go.kr/w/forecast/life/mountain.do?mtId=' + id;   // 기상청 산악예보
         // 기상청 산악예보 산 번호 (기상청 메뉴 기준, 2026-12)
         const CW_WX = `서울·경기|북한산 11B001P1,연인산 11B002P1,남한산성 11B003P1,수리산 11B004P1,천마산 11B005P1,명지산 11B006P1,도봉산 11B007P1,소요산 11B008P1,운악산 11B009P1,용문산 11B010P1,청계산 11B011P1,마니산 11B012P1,백운산(포천) 11B015P2,화악산(중봉) 11B018P2,감악산 11B013P0,축령산 11B017P0,유명산 11B016P0,관악산 11B014P0
@@ -4432,7 +4450,7 @@
         // 국립공원 안의 산 → 공원 이름 (통제정보 버튼을 보일지)
         const CW_PARK = { 설악산: '설악산', 점봉산: '설악산', 지리산: '지리산', 한라산: '한라산', 북한산: '북한산', 도봉산: '북한산', 계룡산: '계룡산', 속리산: '속리산', 구병산: '속리산', 내장산: '내장산', 백암산: '내장산',
             가야산: '가야산', 덕유산: '덕유산', 적상산: '덕유산', 오대산: '오대산', 주왕산: '주왕산', 치악산: '치악산', 월악산: '월악산', 도락산: '월악산', 소백산: '소백산', 월출산: '월출산', 무등산: '무등산',
-            태백산: '태백산', 팔공산: '팔공산', 토함산: '경주', 남산: '경주', 금산: '한려해상', 변산: '변산반도', 관음봉: '변산반도', 팔영산: '다도해해상', 깃대봉: '다도해해상', 희양산: '속리산', 대야산: '속리산', 황장산: '월악산', 금수산: '월악산' };
+            태백산: '태백산', 팔공산: '팔공산', 금정산: '금정산', 토함산: '경주', 남산: '경주', 금산: '한려해상', 변산: '변산반도', 관음봉: '변산반도', 팔영산: '다도해해상', 깃대봉: '다도해해상', 희양산: '속리산', 대야산: '속리산', 황장산: '월악산', 금수산: '월악산' };
         // 산 이름(+지역 설명)으로 예보 번호·국립공원을 찾는다. 같은 이름이 여럿이면 지역 단어로 고르고, 없으면 첫 번째(대표)
         function cwFind(name, hint) {
             const base = String(name || '').replace(/\(.*?\)/g, '').replace(/\s/g, '');
@@ -4444,7 +4462,8 @@
             if (base === '가야산' && /서산|충남|예산/.test(h)) return null;   // 서산 가야산은 기상청 산악예보·국립공원 아님 (합천 가야산과 다름)
             const park = CW_PARK[base] && !(base === '지리산' && /사량/.test(h)) && !(base === '백암산' && /울진/.test(h)) && !(base === '가야산' && /서산|충남/.test(h)) && !(base === '금산' && !/남해|보리암/.test(h) && cands.length === 0) ? CW_PARK[base] : null;
             if (!w && !park) return null;
-            return { name: w ? w.name : base, base, wx: w ? w.id : null, park };
+            const office = park ? cwOffice(base, park, h) : null;
+            return { name: w ? w.name : base, base, wx: w ? w.id : null, park, office, ctrl: office ? cwCtrlUrl(office) : null };
         }
         // 경로·계획 이름에서 산을 찾는다 (가장 긴 이름 우선)
         function cwFindInText(text) {
@@ -4455,7 +4474,7 @@
         function cwButtons(f, small) {
             if (!f) return '';
             const cls = small ? 'text-[11px] px-2 py-1' : 'text-xs px-2.5 py-1.5';
-            return (f.park ? `<a href="${CW_CTRL_URL}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-amber-600 text-white font-bold whitespace-nowrap">🚧 통제정보</a>` : '') +
+            return (f.park ? `<a href="${f.ctrl || CW_CTRL_URL}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-amber-600 text-white font-bold whitespace-nowrap">🚧 통제정보</a>` : '') +
                 (f.wx ? `<a href="${CW_WX_URL(f.wx)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-sky-700 text-white font-bold whitespace-nowrap">⛅ 산악예보</a>` : '');
         }
         let cwQuery = '';
@@ -4475,7 +4494,7 @@
             const q = cwQuery.replace(/\s/g, '');
             const all = CW_WX.filter(w => !q || w.name.includes(q)).map(w => ({ f: cwFind(w.name, w.q), sub: w.rg }));
             document.getElementById('cw-body').innerHTML = `
-                <div class="text-[11px] text-gray-400 mb-2">버튼을 누르면 국립공원공단 통제정보 / 기상청 산악예보 페이지가 새 탭으로 열려요. 통제정보 페이지에서는 공원을 한 번 더 고르세요.</div>
+                <div class="text-[11px] text-gray-400 mb-2">버튼을 누르면 국립공원공단 통제정보 / 기상청 산악예보 페이지가 새 탭으로 열려요. 통제정보는 그 공원(사무소) 페이지로 바로 가요.</div>
                 <div class="text-xs text-amber-300 font-bold mb-1">📌 고정</div>
                 <div class="mb-3">${row(seo, '국립공원 · 강원')}</div>
                 ${mine.size ? `<div class="text-xs text-sky-300 font-bold mb-1">내 산</div><div class="space-y-1 mb-3">${[...mine.values()].map(x => row(x.f, x.sub)).join('')}</div>` : ''}
