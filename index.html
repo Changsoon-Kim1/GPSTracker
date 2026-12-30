@@ -221,6 +221,7 @@
             <div class="flex px-5 pt-2.5 bg-gray-800 space-x-2 text-xs">
                 <button onclick="openPlansModal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold transition">🏔 어디갈까</button>
                 <button onclick="openMtnModal()" class="flex-1 bg-sky-700 hover:bg-sky-600 text-white py-2 rounded-lg font-bold transition">⛰ 명산 100+</button>
+                <button onclick="openCwModal()" class="flex-1 bg-amber-600 hover:bg-amber-500 text-white py-2 rounded-lg font-bold transition">🚧 통제·날씨</button>
             </div>
             <div class="flex px-5 py-2.5 bg-gray-800 border-b border-gray-800 space-x-2 text-xs">
                 <button onclick="backupLibraryData()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-medium transition">데이터 백업</button>
@@ -292,6 +293,15 @@
     </div>
 
     <!-- 모달: 명산 100+ (100대 명산·추가 산 방문 기록) -->
+    <div id="cw-modal" class="fixed inset-0 bg-black/80 z-[2350] hidden flex items-center justify-center p-3 backdrop-blur-sm">
+        <div class="bg-gray-900 border border-gray-700 w-full max-w-md rounded-2xl shadow-2xl flex flex-col max-h-[92vh]">
+            <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
+                <h3 class="font-bold text-base text-white">🚧 통제정보 · ⛅ 산악예보</h3>
+                <button onclick="closeCwModal()" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+            </div>
+            <div id="cw-body" class="p-3 overflow-y-auto flex-1 min-h-0 text-sm"></div>
+        </div>
+    </div>
     <div id="cmp-modal" class="fixed inset-0 bg-black/80 z-[2300] hidden flex items-center justify-center p-2 backdrop-blur-sm">
         <div class="bg-gray-900 border border-gray-700 w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[94vh]">
             <div class="flex justify-between items-center px-4 py-3 border-b border-gray-800 shrink-0">
@@ -509,7 +519,7 @@
 
     <script>
         // 앱 버전: 지도 왼쪽 아래와 앨범 위쪽에 표시 (바꿀 때는 여기 한 곳만)
-        const APP_VERSION = 'v0.7.25';
+        const APP_VERSION = 'v0.7.26';
         ['app-version', 'al-ver'].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = APP_VERSION; });
         const map = L.map('map', { zoomControl: false }).setView([37.5665, 126.9780], 13);
         // 지도 위 오른쪽 아래 도구(좌표 복사·네이버지도) 버튼을 눌러도 지도 클릭으로 처리되지 않게
@@ -883,7 +893,7 @@
         // ===== 휴대폰 '뒤로 가기'로 열린 창만 닫기 =====
         // 창(상세 통계·3D·앨범·라이브러리 등)이 열리면 방문 기록에 한 칸을 넣어 두고, 뒤로 가기를 누르면 맨 위 창만 닫는다.
         // 위에 있는 창부터 순서대로 (열린 것 중 첫 번째를 닫음)
-        const NAV_MODALS = [['photo-viewer', 'closePhotoViewer'], ['cmp-modal', 'closeCompare'], ['v3d-modal', 'close3D'], ['waypoint-modal', 'closeWaypointModal'],
+        const NAV_MODALS = [['photo-viewer', 'closePhotoViewer'], ['cw-modal', 'closeCwModal'], ['cmp-modal', 'closeCompare'], ['v3d-modal', 'close3D'], ['waypoint-modal', 'closeWaypointModal'],
             ['album-modal', 'closeAlbum'], ['mtn-modal', 'closeMtnModal'], ['plans-modal', 'closePlansModal'], ['detail-modal', 'closeDetailModal'], ['library-modal', 'closeLibraryModal']];
         // 열린 창(+명산 상세 화면) 하나마다 기록 한 칸을 '눌렀을 때' 넣어 둔다.
         // 뒤로 가기 처리 중에 기록을 다시 넣으면 크롬(안드로이드)이 그 칸을 건너뛰어 페이지를 벗어나므로, 다시 넣지 않는다.
@@ -4357,6 +4367,7 @@
                 ${m.lists ? `<div class="flex flex-wrap gap-1 mt-2">${m.lists.split(',').filter(Boolean).map(l => `<span class="text-[10px] bg-gray-700 text-gray-200 rounded px-1.5 py-0.5">${planEsc(l)}</span>`).join('')}</div>` : ''}
                 ${seasonRank}
                 ${m.etc ? `<div class="text-xs text-gray-400 mt-2 whitespace-pre-wrap">${planLinkify(m.etc)}</div>` : ''}
+                ${(() => { const f = cwFind(m.name, m.region); return f ? `<div class="flex gap-1.5 mt-3">${cwButtons(f)}</div>` : ''; })()}
                 <div class="text-white font-bold mt-4 mb-2 flex items-center justify-between"><span>방문 기록 ${vs.length ? `<span class="text-sky-300">${vs.length}회</span>` : ''}</span>
                 ${(() => { const ids = [...new Set(vs.filter(v => v.t && (!routesCache || routes.some(r => r.id === v.t))).map(v => v.t))]; return ids.length >= 2 ? `<button onclick="openCompare([${ids.join(',')}], '${planEsc(m.name).replace(/'/g, '&#39;')}')" class="text-xs bg-amber-500 text-gray-900 font-bold rounded-lg px-2.5 py-1">⚖ GPX ${ids.length}개 비교</button>` : ''; })()}</div>
                 <div class="space-y-1.5">${vs.length ? vs.map(visitRow).join('') : '<div class="text-xs text-gray-500">아직 없습니다. GPX를 등록하면 정상 근처를 지난 날짜가 자동으로 기록됩니다.</div>'}</div>
@@ -4407,6 +4418,81 @@
         }
         function mtnOpenRoute(trackId) { closeMtnModal(true); closeLibraryModal(); openRouteById(trackId); }
         // ===== MOUNTAINS END =====
+
+        // ===== 통제정보·산악예보: 국립공원공단 통제정보와 기상청 산악예보 페이지로 바로 연결 (앱 안에 내용을 가져오지는 않음) =====
+        const CW_CTRL_URL = 'https://m.knps.or.kr/main/menuctrl.do?menuNo=20';   // 국립공원 탐방로 통제정보
+        const CW_WX_URL = id => 'https://www.weather.go.kr/w/forecast/life/mountain.do?mtId=' + id;   // 기상청 산악예보
+        // 기상청 산악예보 산 번호 (기상청 메뉴 기준, 2026-12)
+        const CW_WX = `서울·경기|북한산 11B001P1,연인산 11B002P1,남한산성 11B003P1,수리산 11B004P1,천마산 11B005P1,명지산 11B006P1,도봉산 11B007P1,소요산 11B008P1,운악산 11B009P1,용문산 11B010P1,청계산 11B011P1,마니산 11B012P1,백운산(포천) 11B015P2,화악산(중봉) 11B018P2,감악산 11B013P0,축령산 11B017P0,유명산 11B016P0,관악산 11B014P0
+강원|설악산 11D001P1,오대산 11D002P1,치악산 11D003P1,태백산 11D004P1,아미산 11D005P1,광덕산 11D006P1,삼악산 11D007P1,팔봉산 11D008P1,태기산 11D009P1,가리왕산 11D010P1,청옥산 11D011P1,두타산 11D012P1,대암산 11D016P0,명성산 11D018P0,점봉산 11D025P0,용화산 11D023P0,오봉산 11D022P0,방태산 11D019P0,가리산 11D013P0,계방산 11D014P0,공작산 11D015P0,백덕산 11D020P0,덕항산 11D017P0,백운산(정선) 11D021P2,태화산 11D026P0,응봉산 11D024P0
+충청|계룡산 11C001P1,속리산 11C002P1,월악산 11C003P1,소백산 11H003P1,칠갑산 11C004P1,광덕산(천안) 11C005P1,민주지산 11C006P1,덕숭산(수덕산) 11C007P2,서대산 11C008P0,구병산 11H029P0,금수산 11C009P0,도락산 11C010P0,천태산(영동) 11C011P0,희양산 11H036P0
+전라|월출산 11F001P1,지리산(노고단) 11F002P2,내장산 11F003P1,덕유산 11F004P1,무등산 11F019P1,대둔산 11F005P1,마이산 11F006P1,모악산 11F007P1,선운산 11F008P1,조계산 11F010P1,팔영산 11F011P1,천관산 11F012P1,두륜산 11F013P1,장안산 11F014P1,강천산 11F015P1,지리산(뱀사골) 11F016P2,백운산(광양) 11F017P1,첨찰산 11F018P1,방장산 11F021P0,추월산 11F022P0,깃대봉 11F020P0,적상산(향로봉) 11F026P2,운장산 11F025P0,변산(관음봉) 11F024P2,백암산(장성) 11F023P0
+경상|주왕산 11H001P1,지리산 11H002P1,가야산 11H004P1,가지산 11H005P1,청량산 11H006P1,금오산 11H008P1,팔공산 11H009P1,연화산 11H010P1,비슬산 11H011P1,신불산 11H012P1,운문산 11H013P1,화왕산 11H014P1,기백산 11H015P1,황매산 11H016P1,웅석봉 11H017P1,방어산 11H018P1,봉명산 11H019P1,호구산 11H020P1,성인봉 11H021P1,백암산(울진) 11H022P1,토함산 11H023P1,천태산(양산) 11H024P1,대성산 11H025P1,무학산 11H026P1,장산 11H027P1,금정산 11H028P1,황석산 11H042P0,재약산 11H039P0,천성산 11H041P0,지리산(사량도) 11H040P0,미륵산 11H038P0,금산 11H037P0,황장산 11H035P0,주흘산 11H033P0,대야산 11H032P0,내연산 11H031P0,황악산 11H034P0,남산(고위봉) 11H030P0
+제주|한라산 11G001P1`.split('\n').flatMap(line => { const [rg, items] = line.split('|'); return items.split(',').map(t => { const k = t.lastIndexOf(' '); const name = t.slice(0, k); return { name, base: name.replace(/\(.*?\)/g, ''), q: (name.match(/\((.*?)\)/) || [])[1] || '', id: t.slice(k + 1), rg }; }); });
+        // 국립공원 안의 산 → 공원 이름 (통제정보 버튼을 보일지)
+        const CW_PARK = { 설악산: '설악산', 점봉산: '설악산', 지리산: '지리산', 한라산: '한라산', 북한산: '북한산', 도봉산: '북한산', 계룡산: '계룡산', 속리산: '속리산', 구병산: '속리산', 내장산: '내장산', 백암산: '내장산',
+            가야산: '가야산', 덕유산: '덕유산', 적상산: '덕유산', 오대산: '오대산', 주왕산: '주왕산', 치악산: '치악산', 월악산: '월악산', 도락산: '월악산', 소백산: '소백산', 월출산: '월출산', 무등산: '무등산',
+            태백산: '태백산', 팔공산: '팔공산', 토함산: '경주', 남산: '경주', 금산: '한려해상', 변산: '변산반도', 관음봉: '변산반도', 팔영산: '다도해해상', 깃대봉: '다도해해상', 희양산: '속리산', 대야산: '속리산', 황장산: '월악산', 금수산: '월악산' };
+        // 산 이름(+지역 설명)으로 예보 번호·국립공원을 찾는다. 같은 이름이 여럿이면 지역 단어로 고르고, 없으면 첫 번째(대표)
+        function cwFind(name, hint) {
+            const base = String(name || '').replace(/\(.*?\)/g, '').replace(/\s/g, '');
+            if (!base) return null;
+            const cands = CW_WX.filter(w => w.base === base);
+            const h = String(hint || '') + ' ' + String(name || '');
+            let w = cands.find(c => c.q && h.includes(c.q)) || cands.find(c => !c.q) || cands[0] || null;
+            if (base === '지리산' && /사량/.test(h)) w = cands.find(c => c.q === '사량도');
+            if (base === '가야산' && /서산|충남|예산/.test(h)) return null;   // 서산 가야산은 기상청 산악예보·국립공원 아님 (합천 가야산과 다름)
+            const park = CW_PARK[base] && !(base === '지리산' && /사량/.test(h)) && !(base === '백암산' && /울진/.test(h)) && !(base === '가야산' && /서산|충남/.test(h)) && !(base === '금산' && !/남해|보리암/.test(h) && cands.length === 0) ? CW_PARK[base] : null;
+            if (!w && !park) return null;
+            return { name: w ? w.name : base, base, wx: w ? w.id : null, park };
+        }
+        // 경로·계획 이름에서 산을 찾는다 (가장 긴 이름 우선)
+        function cwFindInText(text) {
+            const t = String(text || '').replace(/\s/g, '');
+            const names = [...new Set(CW_WX.map(w => w.base).concat(Object.keys(CW_PARK)))].filter(n => n.length >= 2 && t.includes(n)).sort((a, b) => b.length - a.length);
+            return names.length ? cwFind(names[0], text) : null;
+        }
+        function cwButtons(f, small) {
+            if (!f) return '';
+            const cls = small ? 'text-[11px] px-2 py-1' : 'text-xs px-2.5 py-1.5';
+            return (f.park ? `<a href="${CW_CTRL_URL}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-amber-600 text-white font-bold whitespace-nowrap">🚧 통제정보</a>` : '') +
+                (f.wx ? `<a href="${CW_WX_URL(f.wx)}" target="_blank" rel="noopener" class="${cls} rounded-lg bg-sky-700 text-white font-bold whitespace-nowrap">⛅ 산악예보</a>` : '');
+        }
+        let cwQuery = '';
+        async function openCwModal() {
+            document.getElementById('cw-modal').classList.remove('hidden');
+            renderCw();
+            if (!mtnCache) { try { await getMountains(); } catch (e) {} if (!document.getElementById('cw-modal').classList.contains('hidden')) renderCw(); }
+        }
+        function closeCwModal() { document.getElementById('cw-modal').classList.add('hidden'); }
+        function renderCw() {
+            const row = (f, sub) => `<div class="flex items-center gap-2 bg-gray-800 rounded-lg px-3 py-2"><div class="flex-1 min-w-0"><div class="text-white font-bold text-sm truncate">${planEsc(f.name)}</div>${sub ? `<div class="text-[11px] text-gray-400 truncate">${sub}</div>` : ''}</div><div class="flex gap-1 shrink-0">${cwButtons(f)}</div></div>`;
+            const seo = cwFind('설악산');
+            // 내 산: 명산 100+에서 다녀온 곳 + 어디갈까의 가고 싶은 곳
+            const mine = new Map();
+            (mtnCache || []).filter(mtnVisited).forEach(m => { const f = cwFind(m.name, m.region); if (f && f.base !== '설악산') mine.set(f.name, { f, sub: '다녀온 산' + (m.region ? ' · ' + planEsc(m.region) : '') }); });
+            (plansCache || []).filter(p => p.status !== 'done').forEach(p => { const f = cwFindInText((p.mountain || '') + ' ' + (p.course || '')); if (f && f.base !== '설악산' && !mine.has(f.name)) mine.set(f.name, { f, sub: '가고 싶은 곳 · ' + planEsc(planTitle(p)) }); });
+            const q = cwQuery.replace(/\s/g, '');
+            const all = CW_WX.filter(w => !q || w.name.includes(q)).map(w => ({ f: cwFind(w.name, w.q), sub: w.rg }));
+            document.getElementById('cw-body').innerHTML = `
+                <div class="text-[11px] text-gray-400 mb-2">버튼을 누르면 국립공원공단 통제정보 / 기상청 산악예보 페이지가 새 탭으로 열려요. 통제정보 페이지에서는 공원을 한 번 더 고르세요.</div>
+                <div class="text-xs text-amber-300 font-bold mb-1">📌 고정</div>
+                <div class="mb-3">${row(seo, '국립공원 · 강원')}</div>
+                ${mine.size ? `<div class="text-xs text-sky-300 font-bold mb-1">내 산</div><div class="space-y-1 mb-3">${[...mine.values()].map(x => row(x.f, x.sub)).join('')}</div>` : ''}
+                <div class="text-xs text-gray-300 font-bold mb-1">모든 산 (기상청 산악예보 ${CW_WX.length}곳)</div>
+                <input id="cw-q" value="${planEsc(cwQuery)}" oninput="cwQuery=this.value;renderCwList()" placeholder="산 이름 검색" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-1.5 text-sm text-white mb-2">
+                <div id="cw-list" class="space-y-1"></div>`;
+            renderCwList();
+        }
+        function renderCwList() {
+            const q = cwQuery.replace(/\s/g, '');
+            const el = document.getElementById('cw-list'); if (!el) return;
+            const rows = CW_WX.filter(w => !q || w.name.includes(q)).map(w => {
+                const f = cwFind(w.name, w.q);
+                return `<div class="flex items-center gap-2 bg-gray-800/70 rounded-lg px-3 py-1.5"><div class="flex-1 min-w-0 text-sm text-gray-100 truncate">${planEsc(w.name)} <span class="text-[10px] text-gray-500">${w.rg}${f && f.park ? ' · 국립공원' : ''}</span></div><div class="flex gap-1 shrink-0">${cwButtons(f, true)}</div></div>`;
+            });
+            el.innerHTML = rows.join('') || '<div class="text-gray-500 text-xs text-center py-3">찾는 산이 없어요</div>';
+        }
 
         // ===== 산행 비교: 같은 산의 GPX 2~4개를 표와 그래프로 =====
         const CMP_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa'];
@@ -5624,6 +5710,7 @@
                 <div class="border-t border-gray-700 pt-3">
                     <button onclick="open3D()" class="w-full bg-amber-500 hover:bg-amber-400 text-gray-900 py-2 rounded-lg text-sm font-bold active:scale-95 transition">🎬 3D 경로 영상 (미리보기)</button>
                     ${(() => { if (rev || plan || !currentRouteData.id || !mtnCache) return ''; const m = mtnCache.find(x => mtnLiveVisits(x).some(v => v.t === currentRouteData.id)); if (!m) return ''; const ids = [...new Set(mtnLiveVisits(m).filter(v => v.t && (!routesCache || routesCache.some(r => r.id === v.t))).map(v => v.t))]; return ids.length >= 2 ? `<button onclick="openCompare([${ids.join(',')}], '${planEsc(m.name).replace(/'/g, '&#39;')}', ${currentRouteData.id})" class="mt-2 w-full bg-gray-700 hover:bg-gray-600 text-amber-300 py-2 rounded-lg text-sm font-bold active:scale-95 transition">⚖ ${planEsc(m.name)} 기록 ${ids.length}개 비교</button>` : ''; })()}
+                    ${(() => { const f = cwFindInText(currentRouteData.name + ' ' + (plan ? (plan.mountain || '') + ' ' + (plan.course || '') : '')); return f ? `<div class="flex gap-1.5 mt-2 [&>a]:flex-1 [&>a]:text-center">${cwButtons(f)}</div>` : ''; })()}
                     <button onclick="enterReverse()" class="mt-2 w-full bg-violet-700 hover:bg-violet-600 text-white py-2 rounded-lg text-sm font-bold active:scale-95 transition">${rev ? '↩ 원래 방향으로' : '⇄ 역방향 보기 (저장 안 됨)'}</button>
                 </div>
                 ${plan || rev ? '' : `<div class="border-t border-gray-700 pt-3 space-y-2">
